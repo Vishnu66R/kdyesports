@@ -7,6 +7,7 @@ import {
   adminUpdateTournamentSettings,
   formatUtcToIst,
 } from '../../lib/tournamentsApi';
+import AddTeamWhatsappModal from './AddTeamWhatsappModal';
 
 const DEFAULT_SLUG = 'bgmi-winter-clash-2026';
 const SESSION_KEY = 'kdy_admin_secret';
@@ -34,12 +35,20 @@ function escapeCsvCell(val) {
   return str;
 }
 
-function buildWhatsappUrl(reg, tournamentName) {
+function buildWhatsappUrl(reg, tournamentOrName) {
+  const tournamentName =
+    typeof tournamentOrName === 'string'
+      ? tournamentOrName
+      : tournamentOrName?.name || 'BGMI Winter Clash 2026';
+  const scheduleLabel =
+    typeof tournamentOrName === 'object' && tournamentOrName?.schedule_label
+      ? ` (${tournamentOrName.schedule_label})`
+      : '';
   const groupPart = PAYMENT_CONFIG.whatsappGroupLink
     ? `\n\nJoin our official tournament WhatsApp group here: ${PAYMENT_CONFIG.whatsappGroupLink}`
     : '';
   const text =
-    `Hi ${reg.igl_name}! Your team *${reg.team_name}* (${reg.reg_code}) has been verified for *${tournamentName}* by KDY Esports. ` +
+    `Hi ${reg.igl_name}! Your team *${reg.team_name}* (${reg.reg_code}) has been verified for *${tournamentName}*${scheduleLabel} by KDY Esports. ` +
     `We will share your slot number, match schedule, bracket, and Room ID/Pass here shortly.${groupPart}`;
   return `https://wa.me/91${reg.whatsapp_number}?text=${encodeURIComponent(text)}`;
 }
@@ -68,9 +77,10 @@ export default function AdminPanel() {
   });
   const [savingSettings, setSavingSettings] = useState(false);
 
-  // Filter & Proof Lightbox
+  // Filter, Add Modal & Proof Lightbox
   const [statusFilter, setStatusFilter] = useState('all');
   const [updatingId, setUpdatingId] = useState(null);
+  const [showAddModal, setShowAddModal] = useState(false);
   const [proofModal, setProofModal] = useState(null); // { reg, loading, error, proof, zoomed }
 
   const loadAdminData = useCallback(async (secretToUse) => {
@@ -323,6 +333,14 @@ export default function AdminPanel() {
         <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
           <button
             type="button"
+            className="kdy-btn-gold kdy-btn-sm"
+            onClick={() => setShowAddModal(true)}
+            disabled={!tournament}
+          >
+            + Add Team (WhatsApp)
+          </button>
+          <button
+            type="button"
             className="kdy-btn-outline kdy-btn-sm"
             onClick={() => loadAdminData(adminSecret)}
             disabled={loadingData}
@@ -503,8 +521,13 @@ export default function AdminPanel() {
                       <div style={{ fontFamily: '"Chakra Petch", Arial, sans-serif', color: '#d4af37', fontWeight: 700 }}>
                         {reg.reg_code}
                       </div>
-                      <div style={{ fontWeight: 700 }}>
-                        {reg.team_name} {reg.team_tag ? `[${reg.team_tag}]` : ''}
+                      <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                        <span>{reg.team_name} {reg.team_tag ? `[${reg.team_tag}]` : ''}</span>
+                        {typeof reg.admin_note === 'string' && reg.admin_note.startsWith('[WhatsApp]') && (
+                          <span className="kdy-wa-badge" title={reg.admin_note}>
+                            WA
+                          </span>
+                        )}
                       </div>
                     </td>
                     <td>
@@ -543,7 +566,7 @@ export default function AdminPanel() {
                           </button>
                         )}
                         <a
-                          href={buildWhatsappUrl(reg, tournament?.name || 'BGMI Winter Clash 2026')}
+                          href={buildWhatsappUrl(reg, tournament)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="kdy-btn-outline kdy-btn-sm"
@@ -599,6 +622,27 @@ export default function AdminPanel() {
           </div>
         )}
       </div>
+
+      {/* Add Team (WhatsApp) Modal */}
+      {showAddModal && tournament && (
+        <AddTeamWhatsappModal
+          tournament={tournament}
+          adminSecret={adminSecret}
+          buildWhatsappUrl={buildWhatsappUrl}
+          onClose={() => setShowAddModal(false)}
+          onCreated={(res) => {
+            if (res?.registration) {
+              setRegistrations((prev) => [res.registration, ...prev]);
+            }
+            if (res?.counts) {
+              setTournament((prev) => (prev ? { ...prev, ...res.counts } : prev));
+            }
+            setActionSuccess(
+              `Added ${res?.registration?.team_name || 'team'} (${res?.registration?.reg_code || ''}) via WhatsApp.`
+            );
+          }}
+        />
+      )}
 
       {/* Payment Screenshot Lightbox */}
       {proofModal && (

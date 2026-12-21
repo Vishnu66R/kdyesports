@@ -95,6 +95,22 @@ export async function adminFetchRegistrations(slug, adminSecret, { signal } = {}
   return parseJsonResponse(response);
 }
 
+export async function adminCreateRegistration(slug, payload, adminSecret) {
+  const response = await fetch(
+    `/api/admin/tournaments/${encodeURIComponent(slug)}/registrations`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${adminSecret}`,
+      },
+      body: JSON.stringify(payload),
+    }
+  );
+  return parseJsonResponse(response);
+}
+
 export async function adminFetchProof(id, adminSecret, { signal } = {}) {
   const response = await fetch(`/api/admin/registrations/${id}/proof`, {
     method: 'GET',
