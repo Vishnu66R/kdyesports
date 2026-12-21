@@ -1,9 +1,22 @@
 const SLUG_REGEX = /^[a-z0-9-]+$/;
-const TAG_REGEX = /^[A-Z0-9]+$/;
+const TAG_REGEX = /^[A-Z0-9]{2,5}$/;
 const UID_REGEX = /^\d{6,15}$/;
 const PHONE_REGEX = /^[6-9]\d{9}$/;
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const MAX_BODY_BYTES = 16384;
+const UTR_REGEX = /^[A-Z0-9]{6,30}$/;
+const DATA_URL_REGEX = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/;
+const MAX_BODY_BYTES = 768000; // ~750 KB
+const MAX_IMAGE_BYTES = 380000;
+const MIN_IMAGE_BYTES = 200;
+const VALID_REG_STATUSES = new Set([
+  'pending',
+  'confirmed',
+  'waitlist',
+  'rejected',
+  'cancelled',
+  'disqualified',
+]);
+const VALID_TOURNAMENT_STATUSES = new Set(['open', 'closed', 'completed']);
+const HIDDEN_SLUGS = new Set(['kdy-admin-trial-cup']);
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -34,12 +47,105 @@ function normalizePhone(raw) {
 }
 
 function generateRegCode(slug) {
-  const randomPart = crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
-  const prefix =
-    slug === 'kdy-admin-trial-cup'
-      ? 'KDY-TC-'
-      : `KDY-${slug.slice(0, 2).toUpperCase()}-`;
-  return `${prefix}${randomPart}`;
+  const randomPart = crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
+  if (slug === 'bgmi-winter-clash-2026') {
+    return `KDY-WC-${randomPart}`;
+  }
+  const letters = slug
+    .split('-')
+    .filter(Boolean)
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 3)
+    .toUpperCase();
+  return `KDY-${letters || 'TRN'}-${randomPart}`;
+}
+
+function verifyAdmin(request, env) {
+  const secret = typeof env.ADMIN_SECRET === 'string' ? env.ADMIN_SECRET : '';
+  if (!secret) {
+    return {
+      ok: false,
+      response: json({ error: 'Admin secret is not configured on this Worker.' }, 503),
+    };
+  }
+
+  const authHeader = request.headers.get('authorization') || '';
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const token = match ? match[1].trim() : '';
+
+  const encoder = new TextEncoder();
+  const a = encoder.encode(token);
+  const b = encoder.encode(secret);
+
+  const maxLen = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < maxLen; i++) {
+    const byteA = i < a.length ? a[i] : 0;
+    const byteB = i < b.length ? b[i] : 0;
+    diff |= byteA ^ byteB;
+  }
+
+  if (diff !== 0) {
+    return {
+      ok: false,
+      response: json({ error: 'Unauthorised admin access.' }, 401),
+    };
+  }
+
+  return { ok: true };
+}
+
+function validateBase64Image(dataUrl) {
+  if (typeof dataUrl !== 'string') return null;
+  const trimmed = dataUrl.trim();
+  const match = trimmed.match(DATA_URL_REGEX);
+  if (!match) return null;
+
+  const mimeType = match[1];
+  const base64Data = match[2];
+
+  let binaryStr;
+  try {
+    binaryStr = atob(base64Data);
+  } catch {
+    return null;
+  }
+
+  const sizeBytes = binaryStr.length;
+  if (sizeBytes < MIN_IMAGE_BYTES || sizeBytes > MAX_IMAGE_BYTES) {
+    return null;
+  }
+
+  const bytes = new Uint8Array(sizeBytes);
+  for (let i = 0; i < sizeBytes; i++) {
+    bytes[i] = binaryStr.charCodeAt(i);
+  }
+
+  if (mimeType === 'image/jpeg') {
+    if (bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+      return null;
+    }
+  } else if (mimeType === 'image/png') {
+    const pngSig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    for (let i = 0; i < pngSig.length; i++) {
+      if (bytes[i] !== pngSig[i]) return null;
+    }
+  } else if (mimeType === 'image/webp') {
+    const riff = [0x52, 0x49, 0x46, 0x46];
+    const webp = [0x57, 0x45, 0x42, 0x50];
+    for (let i = 0; i < 4; i++) {
+      if (bytes[i] !== riff[i] || bytes[8 + i] !== webp[i]) return null;
+    }
+  } else {
+    return null;
+  }
+
+  return {
+    mime_type: mimeType,
+    size_bytes: sizeBytes,
+    data_url: trimmed,
+  };
 }
 
 function validateRegistrationPayload(body) {
@@ -50,107 +156,115 @@ function validateRegistrationPayload(body) {
     fieldErrors.team_name = 'Team name must be between 2 and 30 characters.';
   }
 
-  const teamTag = clean(body.team_tag).replace(/\s+/g, '').toUpperCase();
-  if (teamTag.length < 2 || teamTag.length > 5 || !TAG_REGEX.test(teamTag)) {
-    fieldErrors.team_tag = 'Team tag must be 2–5 alphanumeric characters (A–Z, 0–9).';
-  }
-
-  const iglName = clean(body.igl_name);
+  const iglName = clean(body.igl_name).replace(/\s+/g, ' ');
   if (iglName.length < 2 || iglName.length > 50) {
-    fieldErrors.igl_name = 'IGL full name must be between 2 and 50 characters.';
+    fieldErrors.igl_name = 'Player / IGL full name must be between 2 and 50 characters.';
   }
 
-  const iglIgn = clean(body.igl_ign);
-  if (iglIgn.length < 2 || iglIgn.length > 24) {
-    fieldErrors.igl_ign = 'IGL IGN must be between 2 and 24 characters.';
-  }
-
-  const iglUid = clean(body.igl_uid);
-  if (!UID_REGEX.test(iglUid)) {
-    fieldErrors.igl_uid = 'IGL UID must be 6–15 digits.';
-  }
-
-  const phoneNumber = normalizePhone(body.phone_number);
-  if (!PHONE_REGEX.test(phoneNumber)) {
-    fieldErrors.phone_number = 'Enter a valid 10-digit Indian mobile number.';
-  }
-
-  const email = clean(body.email).toLowerCase();
-  if (!email || email.length > 100 || !EMAIL_REGEX.test(email)) {
-    fieldErrors.email = 'Enter a valid email address (max 100 characters).';
-  }
-
-  const rawDiscord = clean(body.igl_discord);
-  let iglDiscord = null;
-  if (rawDiscord) {
-    if (rawDiscord.length < 2 || rawDiscord.length > 37) {
-      fieldErrors.igl_discord = 'Discord ID must be between 2 and 37 characters.';
-    } else {
-      iglDiscord = rawDiscord;
-    }
-  }
-
-  const rawP2Name = clean(body.player2_name);
-  let player2Name = null;
-  if (rawP2Name) {
-    if (rawP2Name.length < 2 || rawP2Name.length > 50) {
-      fieldErrors.player2_name = 'Player 2 full name must be between 2 and 50 characters.';
-    } else {
-      player2Name = rawP2Name;
-    }
-  }
-
-  const player2Ign = clean(body.player2_ign);
-  if (player2Ign.length < 2 || player2Ign.length > 24) {
-    fieldErrors.player2_ign = 'Player 2 IGN must be between 2 and 24 characters.';
-  }
-
-  const player2Uid = clean(body.player2_uid);
-  if (!UID_REGEX.test(player2Uid)) {
-    fieldErrors.player2_uid = 'Player 2 UID must be 6–15 digits.';
-  }
-
-  const rawSubIgn = clean(body.sub_ign);
-  const rawSubUid = clean(body.sub_uid);
-  let subIgn = null;
-  let subUid = null;
-
-  if (rawSubIgn || rawSubUid) {
-    if (!rawSubIgn || !rawSubUid) {
-      const msg = 'Provide both substitute IGN and UID, or leave both blank.';
-      if (!rawSubIgn) fieldErrors.sub_ign = msg;
-      if (!rawSubUid) fieldErrors.sub_uid = msg;
-    } else {
-      if (rawSubIgn.length < 2 || rawSubIgn.length > 24) {
-        fieldErrors.sub_ign = 'Substitute IGN must be between 2 and 24 characters.';
-      } else {
-        subIgn = rawSubIgn;
-      }
-      if (!UID_REGEX.test(rawSubUid)) {
-        fieldErrors.sub_uid = 'Substitute UID must be 6–15 digits.';
-      } else {
-        subUid = rawSubUid;
-      }
-    }
+  const whatsappNumber = normalizePhone(body.whatsapp_number);
+  if (!PHONE_REGEX.test(whatsappNumber)) {
+    fieldErrors.whatsapp_number = 'Enter a valid 10-digit Indian WhatsApp mobile number.';
   }
 
   if (body.terms_accepted !== true) {
     fieldErrors.terms_accepted = 'You must accept the tournament rules to register.';
   }
 
-  if (!fieldErrors.igl_uid && !fieldErrors.player2_uid && iglUid === player2Uid) {
+  // Optional fields (stored as null when empty)
+  const rawTag = clean(body.team_tag).replace(/\s+/g, '').toUpperCase();
+  let teamTag = null;
+  if (rawTag) {
+    if (!TAG_REGEX.test(rawTag)) {
+      fieldErrors.team_tag = 'Team tag must be 2–5 alphanumeric characters (A–Z, 0–9).';
+    } else {
+      teamTag = rawTag;
+    }
+  }
+
+  const rawIglIgn = clean(body.igl_ign);
+  let iglIgn = null;
+  if (rawIglIgn) {
+    if (rawIglIgn.length < 2 || rawIglIgn.length > 24) {
+      fieldErrors.igl_ign = 'IGL IGN must be between 2 and 24 characters.';
+    } else {
+      iglIgn = rawIglIgn;
+    }
+  }
+
+  const rawIglUid = clean(body.igl_uid);
+  let iglUid = null;
+  if (rawIglUid) {
+    if (!UID_REGEX.test(rawIglUid)) {
+      fieldErrors.igl_uid = 'IGL UID must be 6–15 digits.';
+    } else {
+      iglUid = rawIglUid;
+    }
+  }
+
+  const rawP2Ign = clean(body.player2_ign);
+  let player2Ign = null;
+  if (rawP2Ign) {
+    if (rawP2Ign.length < 2 || rawP2Ign.length > 24) {
+      fieldErrors.player2_ign = 'Player 2 IGN must be between 2 and 24 characters.';
+    } else {
+      player2Ign = rawP2Ign;
+    }
+  }
+
+  const rawP2Uid = clean(body.player2_uid);
+  let player2Uid = null;
+  if (rawP2Uid) {
+    if (!UID_REGEX.test(rawP2Uid)) {
+      fieldErrors.player2_uid = 'Player 2 UID must be 6–15 digits.';
+    } else {
+      player2Uid = rawP2Uid;
+    }
+  }
+
+  const rawSubIgn = clean(body.sub_ign);
+  let subIgn = null;
+  if (rawSubIgn) {
+    if (rawSubIgn.length < 2 || rawSubIgn.length > 24) {
+      fieldErrors.sub_ign = 'Substitute IGN must be between 2 and 24 characters.';
+    } else {
+      subIgn = rawSubIgn;
+    }
+  }
+
+  const rawSubUid = clean(body.sub_uid);
+  let subUid = null;
+  if (rawSubUid) {
+    if (!UID_REGEX.test(rawSubUid)) {
+      fieldErrors.sub_uid = 'Substitute UID must be 6–15 digits.';
+    } else {
+      subUid = rawSubUid;
+    }
+  }
+
+  if (iglUid && player2Uid && iglUid === player2Uid) {
     fieldErrors.player2_uid = 'Player 2 UID must be different from IGL UID.';
   }
 
-  if (subUid && !fieldErrors.sub_uid) {
-    if (subUid === iglUid || subUid === player2Uid) {
-      fieldErrors.sub_uid = 'Substitute UID must be different from IGL and Player 2 UIDs.';
+  if (subUid && (subUid === iglUid || subUid === player2Uid)) {
+    fieldErrors.sub_uid = 'Substitute UID must be different from IGL and Player 2 UIDs.';
+  }
+
+  const rawUtr = clean(body.payment_utr).replace(/\s+/g, '').toUpperCase();
+  let paymentUtr = null;
+  if (rawUtr) {
+    if (!UTR_REGEX.test(rawUtr)) {
+      fieldErrors.payment_utr = 'UTR must be 6–30 alphanumeric characters.';
+    } else {
+      paymentUtr = rawUtr;
     }
   }
 
   if (Object.keys(fieldErrors).length > 0) {
-    const firstError = Object.values(fieldErrors)[0];
-    return { ok: false, error: firstError, fieldErrors };
+    return {
+      ok: false,
+      error: Object.values(fieldErrors)[0],
+      fieldErrors,
+    };
   }
 
   return {
@@ -159,56 +273,83 @@ function validateRegistrationPayload(body) {
       teamName,
       teamTag,
       iglName,
+      whatsappNumber,
       iglIgn,
       iglUid,
-      phoneNumber,
-      email,
-      iglDiscord,
-      player2Name,
       player2Ign,
       player2Uid,
       subIgn,
       subUid,
-      termsAccepted: 1,
+      paymentUtr,
     },
   };
 }
 
 function formatTournamentRow(row) {
-  const registeredCount = Number(row.registered_count ?? 0);
   const maxTeams = Number(row.max_teams ?? 0);
+  const confirmedCount = Number(row.confirmed_count ?? 0);
+  const pendingCount = Number(row.pending_count ?? 0);
+  const registeredCount = confirmedCount + pendingCount;
+  const waitlistCount = Number(row.waitlist_count ?? 0);
+  const waitlistEnabled = Number(row.waitlist_enabled ?? 0);
+  const maxWaitlist = Number(row.max_waitlist ?? 0);
+  const isFull = registeredCount >= maxTeams;
+  const waitlistOpen =
+    isFull &&
+    row.status === 'open' &&
+    waitlistEnabled === 1 &&
+    waitlistCount < maxWaitlist;
+
   return {
     slug: row.slug,
     name: row.name,
     game: row.game,
     mode: row.mode,
     map_name: row.map_name,
+    poster_url: row.poster_url,
     max_teams: maxTeams,
     players_per_team: Number(row.players_per_team ?? 2),
-    entry_fee: row.entry_fee,
-    prize_pool: row.prize_pool,
+    entry_fee_amount: Number(row.entry_fee_amount ?? 0),
+    entry_fee_label: row.entry_fee_label,
+    prize_pool_label: row.prize_pool_label,
+    schedule_label: row.schedule_label,
+    checkin_label: row.checkin_label,
+    stream_label: row.stream_label,
     rules_summary: row.rules_summary,
+    waitlist_enabled: waitlistEnabled,
+    max_waitlist: maxWaitlist,
     status: row.status,
+    sort_order: Number(row.sort_order ?? 1),
     created_at: row.created_at,
     registered_count: registeredCount,
+    confirmed_count: confirmedCount,
+    pending_count: pendingCount,
+    waitlist_count: waitlistCount,
     slots_left: Math.max(0, maxTeams - registeredCount),
-    is_full: registeredCount >= maxTeams,
+    is_full: isFull,
+    waitlist_open: waitlistOpen,
+    waitlist_left: waitlistEnabled === 1 ? Math.max(0, maxWaitlist - waitlistCount) : 0,
   };
 }
 
+const TOURNAMENT_SELECT = `
+  SELECT
+    t.slug, t.name, t.game, t.mode, t.map_name, t.poster_url,
+    t.max_teams, t.players_per_team, t.entry_fee_amount, t.entry_fee_label,
+    t.prize_pool_label, t.schedule_label, t.checkin_label, t.stream_label,
+    t.rules_summary, t.waitlist_enabled, t.max_waitlist, t.status, t.sort_order, t.created_at,
+    (SELECT COUNT(*) FROM registrations r WHERE r.tournament_slug = t.slug AND r.status = 'confirmed') AS confirmed_count,
+    (SELECT COUNT(*) FROM registrations r WHERE r.tournament_slug = t.slug AND r.status = 'pending') AS pending_count,
+    (SELECT COUNT(*) FROM registrations r WHERE r.tournament_slug = t.slug AND r.status = 'waitlist') AS waitlist_count
+  FROM tournaments t
+`;
+
 async function handleGetTournaments(env) {
   const { results } = await env.DB.prepare(
-    `SELECT
-      t.slug, t.name, t.game, t.mode, t.map_name, t.max_teams,
-      t.players_per_team, t.entry_fee, t.prize_pool, t.rules_summary,
-      t.status, t.created_at,
-      (
-        SELECT COUNT(*) FROM registrations r
-        WHERE r.tournament_slug = t.slug
-          AND r.status NOT IN ('cancelled', 'rejected')
-      ) AS registered_count
-    FROM tournaments t
-    ORDER BY t.created_at DESC`
+    `${TOURNAMENT_SELECT}
+     WHERE t.status != 'hidden'
+       AND t.slug != 'kdy-admin-trial-cup'
+     ORDER BY t.sort_order ASC, t.created_at DESC`
   ).all();
 
   return json({
@@ -217,18 +358,15 @@ async function handleGetTournaments(env) {
 }
 
 async function handleGetTournament(env, slug) {
+  if (HIDDEN_SLUGS.has(slug)) {
+    return json({ error: 'Tournament not found.' }, 404);
+  }
+
   const row = await env.DB.prepare(
-    `SELECT
-      t.slug, t.name, t.game, t.mode, t.map_name, t.max_teams,
-      t.players_per_team, t.entry_fee, t.prize_pool, t.rules_summary,
-      t.status, t.created_at,
-      (
-        SELECT COUNT(*) FROM registrations r
-        WHERE r.tournament_slug = t.slug
-          AND r.status NOT IN ('cancelled', 'rejected')
-      ) AS registered_count
-    FROM tournaments t
-    WHERE t.slug = ?1`
+    `${TOURNAMENT_SELECT}
+     WHERE t.slug = ?1
+       AND t.status != 'hidden'
+       AND t.slug != 'kdy-admin-trial-cup'`
   )
     .bind(slug)
     .first();
@@ -244,132 +382,142 @@ async function handleGetTournament(env, slug) {
 }
 
 async function handleGetTournamentTeams(env, slug) {
-  const tournament = await env.DB.prepare(
-    `SELECT slug, name, status, max_teams
-     FROM tournaments
-     WHERE slug = ?1`
+  if (HIDDEN_SLUGS.has(slug)) {
+    return json({ error: 'Tournament not found.' }, 404);
+  }
+
+  const row = await env.DB.prepare(
+    `${TOURNAMENT_SELECT}
+     WHERE t.slug = ?1
+       AND t.status != 'hidden'
+       AND t.slug != 'kdy-admin-trial-cup'`
   )
     .bind(slug)
     .first();
 
-  if (!tournament) {
+  if (!row) {
     return json({ error: 'Tournament not found.' }, 404);
   }
 
+  const formatted = formatTournamentRow(row);
+
+  // STRICT PRIVACY WHITELIST — never select or return igl_name, whatsapp_number, UIDs, UTR, admin_note, or payment_proofs
   const { results } = await env.DB.prepare(
-    `SELECT id, reg_code, team_name, team_tag, igl_ign, player2_ign, sub_ign, status, registered_at
+    `SELECT id, reg_code, team_name, team_tag, igl_ign, player2_ign, status, registered_at
      FROM registrations
      WHERE tournament_slug = ?1
-       AND status NOT IN ('cancelled', 'rejected')
-     ORDER BY id ASC`
+       AND status IN ('confirmed', 'pending', 'waitlist')
+     ORDER BY
+       CASE status
+         WHEN 'confirmed' THEN 1
+         WHEN 'pending' THEN 2
+         WHEN 'waitlist' THEN 3
+         ELSE 4
+       END ASC,
+       id ASC`
   )
     .bind(slug)
     .all();
 
-  const teams = results || [];
-  const maxTeams = Number(tournament.max_teams ?? 0);
-  const registeredCount = teams.length;
-
   return json({
-    tournament_slug: tournament.slug,
-    tournament_name: tournament.name,
-    status: tournament.status,
-    max_teams: maxTeams,
-    registered_count: registeredCount,
-    slots_left: Math.max(0, maxTeams - registeredCount),
-    is_full: registeredCount >= maxTeams,
+    tournament_slug: formatted.slug,
+    tournament_name: formatted.name,
+    status: formatted.status,
+    max_teams: formatted.max_teams,
+    registered_count: formatted.registered_count,
+    confirmed_count: formatted.confirmed_count,
+    pending_count: formatted.pending_count,
+    waitlist_count: formatted.waitlist_count,
+    waitlist_enabled: formatted.waitlist_enabled,
+    max_waitlist: formatted.max_waitlist,
+    slots_left: formatted.slots_left,
+    is_full: formatted.is_full,
+    waitlist_open: formatted.waitlist_open,
     updated_at: new Date().toISOString(),
-    teams,
+    teams: results || [],
   });
 }
 
-async function diagnoseRegistrationFailure(env, slug, data) {
-  const tournament = await env.DB.prepare(
-    `SELECT
-      t.slug, t.status, t.max_teams,
-      (
-        SELECT COUNT(*) FROM registrations r
-        WHERE r.tournament_slug = t.slug
-          AND r.status NOT IN ('cancelled', 'rejected')
-      ) AS registered_count
-    FROM tournaments t
-    WHERE t.slug = ?1`
+async function diagnoseRegistrationFailure(env, slug) {
+  const row = await env.DB.prepare(
+    `${TOURNAMENT_SELECT}
+     WHERE t.slug = ?1
+       AND t.status != 'hidden'
+       AND t.slug != 'kdy-admin-trial-cup'`
   )
     .bind(slug)
     .first();
 
-  if (!tournament) {
+  if (!row) {
     return json({ error: 'Tournament not found.' }, 404);
   }
 
-  if (tournament.status !== 'open') {
+  const t = formatTournamentRow(row);
+  if (t.status !== 'open') {
     return json({ error: 'Registrations are currently closed for this tournament.' }, 409);
   }
 
-  const maxTeams = Number(tournament.max_teams ?? 0);
-  const registeredCount = Number(tournament.registered_count ?? 0);
-  if (registeredCount >= maxTeams) {
+  if (t.is_full && t.waitlist_open) {
     return json(
-      { error: `Registration failed: all ${maxTeams}/${maxTeams} slots are already full.` },
+      { error: 'All regular slots just filled up! Submit again to join the waitlist.' },
       409
     );
   }
 
-  const conflict = await env.DB.prepare(
-    `SELECT
-      MAX(CASE WHEN team_name = ?2 COLLATE NOCASE THEN 1 ELSE 0 END) AS dup_team_name,
-      MAX(CASE WHEN team_tag = ?3 COLLATE NOCASE THEN 1 ELSE 0 END) AS dup_team_tag,
-      MAX(CASE WHEN phone_number = ?4 THEN 1 ELSE 0 END) AS dup_phone,
-      MAX(CASE WHEN email = ?5 COLLATE NOCASE THEN 1 ELSE 0 END) AS dup_email,
-      MAX(CASE WHEN (
-        igl_uid IN (?6, ?7) OR player2_uid IN (?6, ?7) OR sub_uid IN (?6, ?7)
-        OR (?8 IS NOT NULL AND (igl_uid = ?8 OR player2_uid = ?8 OR sub_uid = ?8))
-      ) THEN 1 ELSE 0 END) AS dup_uid
-    FROM registrations
-    WHERE tournament_slug = ?1
-      AND status NOT IN ('cancelled', 'rejected')`
-  )
-    .bind(
-      slug,
-      data.teamName,
-      data.teamTag,
-      data.phoneNumber,
-      data.email,
-      data.iglUid,
-      data.player2Uid,
-      data.subUid
-    )
-    .first();
-
-  if (conflict?.dup_team_name) {
-    return json({ error: 'That team name is already registered for this tournament.' }, 409);
-  }
-  if (conflict?.dup_team_tag) {
-    return json({ error: 'That team tag is already taken in this tournament.' }, 409);
-  }
-  if (conflict?.dup_phone) {
-    return json({ error: 'That phone number is already registered for this tournament.' }, 409);
-  }
-  if (conflict?.dup_email) {
-    return json({ error: 'That email address is already registered for this tournament.' }, 409);
-  }
-  if (conflict?.dup_uid) {
+  if (t.is_full) {
     return json(
-      { error: 'One of the entered player UIDs is already registered on another team.' },
+      { error: `All ${t.max_teams}/${t.max_teams} slots are currently full.` },
       409
     );
   }
 
   return json(
-    {
-      error:
-        'Registration could not be completed due to a duplicate entry or full slot limit.',
-    },
+    { error: 'Registration could not be completed. Please try again.' },
     409
   );
 }
 
-async function handleRegister(request, env, slug) {
+async function sendDiscordAlert(webhookUrl, details) {
+  try {
+    const modeLabel = details.mode === 'waitlist' ? 'Waitlist' : 'Pending Verification';
+    const color = details.mode === 'waitlist' ? 0xfbbf24 : 0xd4af37;
+    await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        embeds: [
+          {
+            title: 'New Tournament Registration',
+            color,
+            fields: [
+              { name: 'Tournament', value: details.tournamentName, inline: true },
+              { name: 'Team Name', value: details.teamName, inline: true },
+              { name: 'Reg Code', value: `\`${details.regCode}\``, inline: true },
+              { name: 'Mode', value: modeLabel, inline: true },
+              {
+                name: 'Slots',
+                value: `${details.registeredCount} / ${details.maxTeams}`,
+                inline: true,
+              },
+            ],
+            footer: {
+              text: 'Open /admin to verify GPay screenshot and message on WhatsApp.',
+            },
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      }),
+    });
+  } catch (err) {
+    console.error('Discord webhook alert failed:', err);
+  }
+}
+
+async function handleRegister(request, env, slug, ctx) {
+  if (HIDDEN_SLUGS.has(slug)) {
+    return json({ error: 'Tournament not found.' }, 404);
+  }
+
   const contentType = request.headers.get('content-type') || '';
   if (!contentType.toLowerCase().includes('application/json')) {
     return json({ error: 'Content-Type must be application/json.' }, 415);
@@ -383,7 +531,7 @@ async function handleRegister(request, env, slug) {
   }
 
   if (new TextEncoder().encode(rawBody).length > MAX_BODY_BYTES) {
-    return json({ error: 'Request body exceeds 16 KB limit.' }, 400);
+    return json({ error: 'Request body exceeds maximum allowed size.' }, 413);
   }
 
   let body;
@@ -405,51 +553,118 @@ async function handleRegister(request, env, slug) {
     );
   }
 
-  const data = validation.data;
-
-  const insertStatement = `INSERT INTO registrations (
-    tournament_slug, reg_code, team_name, team_tag,
-    igl_name, igl_ign, igl_uid, phone_number, email, igl_discord,
-    player2_name, player2_ign, player2_uid,
-    sub_ign, sub_uid, status, terms_accepted
+  const tournamentRow = await env.DB.prepare(
+    `${TOURNAMENT_SELECT}
+     WHERE t.slug = ?1
+       AND t.status != 'hidden'
+       AND t.slug != 'kdy-admin-trial-cup'`
   )
-  SELECT
-    t.slug, ?2, ?3, ?4,
-    ?5, ?6, ?7, ?8, ?9, ?10,
-    ?11, ?12, ?13,
-    ?14, ?15, 'confirmed', ?16
-  FROM tournaments t
-  WHERE t.slug = ?1
-    AND t.status = 'open'
-    AND (
-      SELECT COUNT(*) FROM registrations r
-      WHERE r.tournament_slug = t.slug
-        AND r.status NOT IN ('cancelled', 'rejected')
-    ) < t.max_teams
-    AND NOT EXISTS (
-      SELECT 1 FROM registrations r
-      WHERE r.tournament_slug = t.slug
-        AND r.status NOT IN ('cancelled', 'rejected')
+    .bind(slug)
+    .first();
+
+  if (!tournamentRow) {
+    return json({ error: 'Tournament not found.' }, 404);
+  }
+
+  const tournament = formatTournamentRow(tournamentRow);
+  if (tournament.status !== 'open') {
+    return json({ error: 'Registrations are currently closed for this tournament.' }, 409);
+  }
+
+  const isRegularSlot = tournament.registered_count < tournament.max_teams;
+  const isWaitlistSlot =
+    !isRegularSlot &&
+    tournament.waitlist_enabled === 1 &&
+    tournament.waitlist_count < tournament.max_waitlist;
+
+  if (!isRegularSlot && !isWaitlistSlot) {
+    return json(
+      {
+        error:
+          tournament.waitlist_enabled === 1
+            ? 'All slots and the waitlist are currently full.'
+            : `All ${tournament.max_teams}/${tournament.max_teams} slots are currently full.`,
+      },
+      409
+    );
+  }
+
+  let validatedProof = null;
+  if (isRegularSlot) {
+    if (!body.payment_screenshot) {
+      return json(
+        {
+          error: 'Payment screenshot is required to complete registration.',
+          fieldErrors: {
+            payment_screenshot: 'Please upload your GPay payment screenshot.',
+          },
+        },
+        400
+      );
+    }
+
+    validatedProof = validateBase64Image(body.payment_screenshot);
+    if (!validatedProof) {
+      return json(
+        {
+          error: 'Invalid payment screenshot. Upload a valid JPG, PNG, or WebP image under 380 KB.',
+          fieldErrors: {
+            payment_screenshot: 'Invalid image file or size exceeds limit.',
+          },
+        },
+        400
+      );
+    }
+  }
+
+  const data = validation.data;
+  const targetStatus = isRegularSlot ? 'pending' : 'waitlist';
+
+  const insertStatement = isRegularSlot
+    ? `INSERT INTO registrations (
+        tournament_slug, reg_code, team_name, team_tag,
+        igl_name, whatsapp_number, igl_ign, igl_uid,
+        player2_ign, player2_uid, sub_ign, sub_uid,
+        payment_utr, status, terms_accepted
+      )
+      SELECT
+        t.slug, ?2, ?3, ?4,
+        ?5, ?6, ?7, ?8,
+        ?9, ?10, ?11, ?12,
+        ?13, 'pending', 1
+      FROM tournaments t
+      WHERE t.slug = ?1
+        AND t.status = 'open'
         AND (
-          r.team_name = ?3 COLLATE NOCASE
-          OR r.team_tag = ?4 COLLATE NOCASE
-          OR r.phone_number = ?8
-          OR r.email = ?9 COLLATE NOCASE
-          OR r.igl_uid = ?7
-          OR r.player2_uid = ?7
-          OR r.sub_uid = ?7
-          OR r.igl_uid = ?13
-          OR r.player2_uid = ?13
-          OR r.sub_uid = ?13
-          OR (
-            ?15 IS NOT NULL AND (
-              r.igl_uid = ?15
-              OR r.player2_uid = ?15
-              OR r.sub_uid = ?15
-            )
-          )
-        )
-    )`;
+          SELECT COUNT(*) FROM registrations r
+          WHERE r.tournament_slug = t.slug
+            AND r.status IN ('pending', 'confirmed')
+        ) < t.max_teams`
+    : `INSERT INTO registrations (
+        tournament_slug, reg_code, team_name, team_tag,
+        igl_name, whatsapp_number, igl_ign, igl_uid,
+        player2_ign, player2_uid, sub_ign, sub_uid,
+        payment_utr, status, terms_accepted
+      )
+      SELECT
+        t.slug, ?2, ?3, ?4,
+        ?5, ?6, ?7, ?8,
+        ?9, ?10, ?11, ?12,
+        ?13, 'waitlist', 1
+      FROM tournaments t
+      WHERE t.slug = ?1
+        AND t.status = 'open'
+        AND t.waitlist_enabled = 1
+        AND (
+          SELECT COUNT(*) FROM registrations r
+          WHERE r.tournament_slug = t.slug
+            AND r.status IN ('pending', 'confirmed')
+        ) >= t.max_teams
+        AND (
+          SELECT COUNT(*) FROM registrations r
+          WHERE r.tournament_slug = t.slug
+            AND r.status = 'waitlist'
+        ) < t.max_waitlist`;
 
   let regCode = generateRegCode(slug);
   let result;
@@ -463,17 +678,14 @@ async function handleRegister(request, env, slug) {
           data.teamName,
           data.teamTag,
           data.iglName,
+          data.whatsappNumber,
           data.iglIgn,
           data.iglUid,
-          data.phoneNumber,
-          data.email,
-          data.iglDiscord,
-          data.player2Name,
           data.player2Ign,
           data.player2Uid,
           data.subIgn,
           data.subUid,
-          data.termsAccepted
+          data.paymentUtr
         )
         .run();
       break;
@@ -484,65 +696,397 @@ async function handleRegister(request, env, slug) {
         continue;
       }
       if (msg.includes('UNIQUE constraint failed')) {
-        return diagnoseRegistrationFailure(env, slug, data);
+        if (msg.includes('team_name') || msg.includes('idx_unique_active_team_name')) {
+          return json(
+            {
+              error: 'That team name is already registered for this tournament.',
+              fieldErrors: { team_name: 'This team name is already registered.' },
+            },
+            409
+          );
+        }
+        if (msg.includes('whatsapp_number') || msg.includes('idx_unique_active_whatsapp')) {
+          return json(
+            {
+              error: 'That WhatsApp number is already registered for this tournament.',
+              fieldErrors: { whatsapp_number: 'This WhatsApp number is already registered.' },
+            },
+            409
+          );
+        }
+        return json({ error: 'A registration with these details already exists.' }, 409);
       }
       throw err;
     }
   }
 
-  if (result?.meta?.changes === 1) {
-    const [inserted, counts] = await Promise.all([
-      env.DB.prepare(
-        `SELECT reg_code, team_name, team_tag, igl_ign, player2_ign, sub_ign, status, registered_at
-         FROM registrations
-         WHERE reg_code = ?1`
+  if (result?.meta?.changes !== 1) {
+    return diagnoseRegistrationFailure(env, slug);
+  }
+
+  const registrationId = result.meta.last_row_id;
+
+  if (targetStatus === 'pending' && validatedProof) {
+    try {
+      await env.DB.prepare(
+        `INSERT INTO payment_proofs (registration_id, mime_type, size_bytes, data_url)
+         VALUES (?1, ?2, ?3, ?4)`
       )
-        .bind(regCode)
-        .first(),
-      env.DB.prepare(
-        `SELECT
-          t.max_teams,
-          (
-            SELECT COUNT(*) FROM registrations r
-            WHERE r.tournament_slug = t.slug
-              AND r.status NOT IN ('cancelled', 'rejected')
-          ) AS registered_count
-        FROM tournaments t
-        WHERE t.slug = ?1`
-      )
-        .bind(slug)
-        .first(),
-    ]);
+        .bind(
+          registrationId,
+          validatedProof.mime_type,
+          validatedProof.size_bytes,
+          validatedProof.data_url
+        )
+        .run();
+    } catch (err) {
+      console.error('Failed to insert payment proof, rolling back registration:', err);
+      await env.DB.prepare('DELETE FROM registrations WHERE id = ?1')
+        .bind(registrationId)
+        .run()
+        .catch(() => {});
+      return json({ error: 'Failed to save payment screenshot. Please try again.' }, 500);
+    }
+  }
+
+  const [inserted, updatedRow] = await Promise.all([
+    env.DB.prepare(
+      `SELECT reg_code, team_name, igl_name, status, registered_at
+       FROM registrations
+       WHERE id = ?1`
+    )
+      .bind(registrationId)
+      .first(),
+    env.DB.prepare(
+      `${TOURNAMENT_SELECT}
+       WHERE t.slug = ?1`
+    )
+      .bind(slug)
+      .first(),
+  ]);
+
+  const counts = formatTournamentRow(updatedRow);
+  const regMode = targetStatus === 'pending' ? 'registered' : 'waitlist';
+
+  if (env.DISCORD_WEBHOOK_URL && typeof env.DISCORD_WEBHOOK_URL === 'string') {
+    const alertPromise = sendDiscordAlert(env.DISCORD_WEBHOOK_URL, {
+      tournamentName: counts.name,
+      teamName: data.teamName,
+      regCode: inserted?.reg_code || regCode,
+      mode: regMode,
+      registeredCount: counts.registered_count,
+      maxTeams: counts.max_teams,
+    });
+    if (ctx && typeof ctx.waitUntil === 'function') {
+      ctx.waitUntil(alertPromise);
+    }
+  }
+
+  return json(
+    {
+      success: true,
+      mode: regMode,
+      registration: inserted || {
+        reg_code: regCode,
+        team_name: data.teamName,
+        igl_name: data.iglName,
+        status: targetStatus,
+        registered_at: new Date().toISOString(),
+      },
+      message:
+        targetStatus === 'pending'
+          ? 'Successfully registered! You will receive a verification message and further details from the admin via WhatsApp.'
+          : 'Added to the waitlist! No payment was required now — our admin will WhatsApp you if a slot opens or capacity expands.',
+      counts: {
+        max_teams: counts.max_teams,
+        registered_count: counts.registered_count,
+        slots_left: counts.slots_left,
+        waitlist_count: counts.waitlist_count,
+        is_full: counts.is_full,
+        waitlist_open: counts.waitlist_open,
+      },
+    },
+    201
+  );
+}
+
+async function handleAdminGetRegistrations(env, slug) {
+  const row = await env.DB.prepare(
+    `${TOURNAMENT_SELECT}
+     WHERE t.slug = ?1`
+  )
+    .bind(slug)
+    .first();
+
+  if (!row) {
+    return json({ error: 'Tournament not found.' }, 404);
+  }
+
+  const tournament = formatTournamentRow(row);
+
+  const { results } = await env.DB.prepare(
+    `SELECT
+       r.id, r.reg_code, r.team_name, r.team_tag,
+       r.igl_name, r.whatsapp_number, r.igl_ign, r.igl_uid,
+       r.player2_ign, r.player2_uid, r.sub_ign, r.sub_uid,
+       r.payment_utr, r.status, r.admin_note, r.registered_at, r.verified_at,
+       EXISTS(SELECT 1 FROM payment_proofs p WHERE p.registration_id = r.id) AS has_proof
+     FROM registrations r
+     WHERE r.tournament_slug = ?1
+     ORDER BY r.id DESC`
+  )
+    .bind(slug)
+    .all();
+
+  const registrations = (results || []).map((item) => ({
+    ...item,
+    has_proof: Boolean(item.has_proof),
+  }));
+
+  return json({
+    tournament,
+    registrations,
+  });
+}
+
+async function handleAdminGetProof(env, id) {
+  const row = await env.DB.prepare(
+    `SELECT registration_id, mime_type, size_bytes, uploaded_at, data_url
+     FROM payment_proofs
+     WHERE registration_id = ?1`
+  )
+    .bind(id)
+    .first();
+
+  if (!row) {
+    return json({ error: 'Payment proof not found for this registration.' }, 404);
+  }
+
+  return json(row);
+}
+
+async function handleAdminUpdateStatus(request, env, id) {
+  const contentType = request.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) {
+    return json({ error: 'Content-Type must be application/json.' }, 415);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: 'Invalid JSON payload.' }, 400);
+  }
+
+  const nextStatus = clean(body?.status).toLowerCase();
+  if (!VALID_REG_STATUSES.has(nextStatus)) {
+    return json({ error: 'Invalid registration status.' }, 400);
+  }
+
+  const adminNote =
+    body?.admin_note !== undefined && body?.admin_note !== null
+      ? clean(String(body.admin_note)).slice(0, 300) || null
+      : null;
+
+  const existing = await env.DB.prepare(
+    `SELECT id, tournament_slug, status
+     FROM registrations
+     WHERE id = ?1`
+  )
+    .bind(id)
+    .first();
+
+  if (!existing) {
+    return json({ error: 'Registration not found.' }, 404);
+  }
+
+  const isPromotingToActive =
+    (nextStatus === 'pending' || nextStatus === 'confirmed') &&
+    existing.status !== 'pending' &&
+    existing.status !== 'confirmed';
+
+  if (isPromotingToActive) {
+    const counts = await env.DB.prepare(
+      `SELECT
+         t.max_teams,
+         (SELECT COUNT(*) FROM registrations r WHERE r.tournament_slug = t.slug AND r.status IN ('pending', 'confirmed')) AS registered_count
+       FROM tournaments t
+       WHERE t.slug = ?1`
+    )
+      .bind(existing.tournament_slug)
+      .first();
 
     const maxTeams = Number(counts?.max_teams ?? 0);
     const registeredCount = Number(counts?.registered_count ?? 0);
-
-    return json(
-      {
-        success: true,
-        registration: inserted || {
-          reg_code: regCode,
-          team_name: data.teamName,
-          team_tag: data.teamTag,
-          igl_ign: data.iglIgn,
-          player2_ign: data.player2Ign,
-          sub_ign: data.subIgn,
-          status: 'confirmed',
-          registered_at: new Date().toISOString(),
+    if (registeredCount >= maxTeams) {
+      return json(
+        {
+          error: `Cannot promote to ${nextStatus}: all ${registeredCount}/${maxTeams} slots are full. Increase Max Teams in settings first.`,
         },
-        registered_count: registeredCount,
-        max_teams: maxTeams,
-        slots_left: Math.max(0, maxTeams - registeredCount),
-        is_full: registeredCount >= maxTeams,
-      },
-      201
-    );
+        409
+      );
+    }
   }
 
-  return diagnoseRegistrationFailure(env, slug, data);
+  try {
+    if (nextStatus === 'confirmed') {
+      await env.DB.prepare(
+        `UPDATE registrations
+         SET status = ?2,
+             admin_note = COALESCE(?3, admin_note),
+             verified_at = COALESCE(verified_at, datetime('now'))
+         WHERE id = ?1`
+      )
+        .bind(id, nextStatus, adminNote)
+        .run();
+    } else {
+      await env.DB.prepare(
+        `UPDATE registrations
+         SET status = ?2,
+             admin_note = COALESCE(?3, admin_note)
+         WHERE id = ?1`
+      )
+        .bind(id, nextStatus, adminNote)
+        .run();
+    }
+  } catch (err) {
+    if (err?.message?.includes('UNIQUE constraint failed')) {
+      return json(
+        { error: 'Cannot change status: another active registration already uses this team name or WhatsApp number.' },
+        409
+      );
+    }
+    throw err;
+  }
+
+  const updated = await env.DB.prepare(
+    `SELECT id, reg_code, status, admin_note, verified_at
+     FROM registrations
+     WHERE id = ?1`
+  )
+    .bind(id)
+    .first();
+
+  return json({ success: true, registration: updated });
 }
 
-async function handleApi(request, env, url) {
+async function handleAdminUpdateSettings(request, env, slug) {
+  const contentType = request.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) {
+    return json({ error: 'Content-Type must be application/json.' }, 415);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: 'Invalid JSON payload.' }, 400);
+  }
+
+  const existing = await env.DB.prepare(
+    `${TOURNAMENT_SELECT}
+     WHERE t.slug = ?1`
+  )
+    .bind(slug)
+    .first();
+
+  if (!existing) {
+    return json({ error: 'Tournament not found.' }, 404);
+  }
+
+  const maxTeams =
+    body.max_teams !== undefined ? Number(body.max_teams) : Number(existing.max_teams);
+  if (!Number.isInteger(maxTeams) || maxTeams < 1 || maxTeams > 256) {
+    return json({ error: 'max_teams must be an integer between 1 and 256.' }, 400);
+  }
+
+  const status =
+    body.status !== undefined ? clean(body.status).toLowerCase() : existing.status;
+  if (!VALID_TOURNAMENT_STATUSES.has(status)) {
+    return json({ error: 'status must be open, closed, or completed.' }, 400);
+  }
+
+  const waitlistEnabled =
+    body.waitlist_enabled !== undefined
+      ? body.waitlist_enabled === true || Number(body.waitlist_enabled) === 1
+        ? 1
+        : 0
+      : Number(existing.waitlist_enabled);
+
+  const maxWaitlist =
+    body.max_waitlist !== undefined ? Number(body.max_waitlist) : Number(existing.max_waitlist);
+  if (!Number.isInteger(maxWaitlist) || maxWaitlist < 0 || maxWaitlist > 100) {
+    return json({ error: 'max_waitlist must be an integer between 0 and 100.' }, 400);
+  }
+
+  const prizePoolLabel =
+    body.prize_pool_label !== undefined
+      ? clean(body.prize_pool_label).slice(0, 80)
+      : existing.prize_pool_label;
+  if (!prizePoolLabel) {
+    return json({ error: 'prize_pool_label cannot be empty.' }, 400);
+  }
+
+  const entryFeeLabel =
+    body.entry_fee_label !== undefined
+      ? clean(body.entry_fee_label).slice(0, 80)
+      : existing.entry_fee_label;
+  if (!entryFeeLabel) {
+    return json({ error: 'entry_fee_label cannot be empty.' }, 400);
+  }
+
+  const scheduleLabel =
+    body.schedule_label !== undefined
+      ? clean(body.schedule_label).slice(0, 120)
+      : existing.schedule_label;
+  if (!scheduleLabel) {
+    return json({ error: 'schedule_label cannot be empty.' }, 400);
+  }
+
+  await env.DB.prepare(
+    `UPDATE tournaments
+     SET max_teams = ?2,
+         status = ?3,
+         waitlist_enabled = ?4,
+         max_waitlist = ?5,
+         prize_pool_label = ?6,
+         entry_fee_label = ?7,
+         schedule_label = ?8
+     WHERE slug = ?1`
+  )
+    .bind(
+      slug,
+      maxTeams,
+      status,
+      waitlistEnabled,
+      maxWaitlist,
+      prizePoolLabel,
+      entryFeeLabel,
+      scheduleLabel
+    )
+    .run();
+
+  const updatedRow = await env.DB.prepare(
+    `${TOURNAMENT_SELECT}
+     WHERE t.slug = ?1`
+  )
+    .bind(slug)
+    .first();
+
+  const formatted = formatTournamentRow(updatedRow);
+  const warning =
+    maxTeams < formatted.registered_count
+      ? `Max teams lowered to ${maxTeams}, which is below the current ${formatted.registered_count} active registrations.`
+      : null;
+
+  return json({
+    success: true,
+    warning,
+    tournament: formatted,
+  });
+}
+
+async function handleApi(request, env, url, ctx) {
   if (!env.DB) {
     return json({ error: 'Database binding (DB) is not configured.' }, 500);
   }
@@ -550,61 +1094,84 @@ async function handleApi(request, env, url) {
   const path = url.pathname;
   const method = request.method.toUpperCase();
 
+  // Public routes
   if (path === '/api/tournaments') {
-    if (method !== 'GET') {
-      return json({ error: 'Method not allowed.' }, 405);
-    }
+    if (method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
     return handleGetTournaments(env);
   }
 
   const singleMatch = path.match(/^\/api\/tournaments\/([^/]+)$/);
   if (singleMatch) {
     const slug = singleMatch[1];
-    if (!SLUG_REGEX.test(slug)) {
-      return json({ error: 'Invalid tournament slug.' }, 400);
-    }
-    if (method !== 'GET') {
-      return json({ error: 'Method not allowed.' }, 405);
-    }
+    if (!SLUG_REGEX.test(slug)) return json({ error: 'Invalid tournament slug.' }, 400);
+    if (method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
     return handleGetTournament(env, slug);
   }
 
   const teamsMatch = path.match(/^\/api\/tournaments\/([^/]+)\/teams$/);
   if (teamsMatch) {
     const slug = teamsMatch[1];
-    if (!SLUG_REGEX.test(slug)) {
-      return json({ error: 'Invalid tournament slug.' }, 400);
-    }
-    if (method !== 'GET') {
-      return json({ error: 'Method not allowed.' }, 405);
-    }
+    if (!SLUG_REGEX.test(slug)) return json({ error: 'Invalid tournament slug.' }, 400);
+    if (method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
     return handleGetTournamentTeams(env, slug);
   }
 
   const registerMatch = path.match(/^\/api\/tournaments\/([^/]+)\/register$/);
   if (registerMatch) {
     const slug = registerMatch[1];
-    if (!SLUG_REGEX.test(slug)) {
-      return json({ error: 'Invalid tournament slug.' }, 400);
+    if (!SLUG_REGEX.test(slug)) return json({ error: 'Invalid tournament slug.' }, 400);
+    if (method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
+    return handleRegister(request, env, slug, ctx);
+  }
+
+  // Admin routes
+  if (path.startsWith('/api/admin/')) {
+    const auth = verifyAdmin(request, env);
+    if (!auth.ok) return auth.response;
+
+    const adminRegsMatch = path.match(/^\/api\/admin\/tournaments\/([^/]+)\/registrations$/);
+    if (adminRegsMatch) {
+      const slug = adminRegsMatch[1];
+      if (!SLUG_REGEX.test(slug)) return json({ error: 'Invalid tournament slug.' }, 400);
+      if (method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
+      return handleAdminGetRegistrations(env, slug);
     }
-    if (method !== 'POST') {
-      return json({ error: 'Method not allowed.' }, 405);
+
+    const adminSettingsMatch = path.match(/^\/api\/admin\/tournaments\/([^/]+)\/settings$/);
+    if (adminSettingsMatch) {
+      const slug = adminSettingsMatch[1];
+      if (!SLUG_REGEX.test(slug)) return json({ error: 'Invalid tournament slug.' }, 400);
+      if (method !== 'PATCH') return json({ error: 'Method not allowed.' }, 405);
+      return handleAdminUpdateSettings(request, env, slug);
     }
-    return handleRegister(request, env, slug);
+
+    const adminProofMatch = path.match(/^\/api\/admin\/registrations\/(\d+)\/proof$/);
+    if (adminProofMatch) {
+      const id = Number(adminProofMatch[1]);
+      if (method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
+      return handleAdminGetProof(env, id);
+    }
+
+    const adminStatusMatch = path.match(/^\/api\/admin\/registrations\/(\d+)\/status$/);
+    if (adminStatusMatch) {
+      const id = Number(adminStatusMatch[1]);
+      if (method !== 'PATCH') return json({ error: 'Method not allowed.' }, 405);
+      return handleAdminUpdateStatus(request, env, id);
+    }
   }
 
   return json({ error: 'API route not found.' }, 404);
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) {
       return env.ASSETS.fetch(request);
     }
 
     try {
-      return await handleApi(request, env, url);
+      return await handleApi(request, env, url, ctx);
     } catch (err) {
       console.error(err);
       return json({ error: 'Internal server error. Please try again.' }, 500);

@@ -1,4 +1,5 @@
 import { getTournamentPoster } from '../../lib/tournamentsApi';
+import PosterImage from './PosterImage';
 
 export default function TournamentCard({ tournament, loading, error, onRetry, onOpen }) {
   if (loading) {
@@ -25,17 +26,21 @@ export default function TournamentCard({ tournament, loading, error, onRetry, on
     );
   }
 
+  const maxTeams = Number(tournament.max_teams ?? 0);
+  const registeredCount = Number(tournament.registered_count ?? 0);
   const isFull = Boolean(tournament.is_full);
   const isClosed = tournament.status !== 'open';
-  const maxTeams = tournament.max_teams || 4;
-  const registeredCount = tournament.registered_count || 0;
-  const percent = Math.min(100, Math.round((registeredCount / maxTeams) * 100));
+  const waitlistOpen = Boolean(tournament.waitlist_open);
+  const percent = maxTeams > 0 ? Math.min(100, Math.round((registeredCount / maxTeams) * 100)) : 0;
 
   let statusLabel = 'OPEN';
   let statusClass = 'kdy-pill-open';
   if (isClosed) {
     statusLabel = tournament.status.toUpperCase();
     statusClass = 'kdy-pill-closed';
+  } else if (waitlistOpen) {
+    statusLabel = 'WAITLIST OPEN';
+    statusClass = 'kdy-pill-waitlist';
   } else if (isFull) {
     statusLabel = 'SLOTS FULL';
     statusClass = 'kdy-pill-full';
@@ -43,25 +48,31 @@ export default function TournamentCard({ tournament, loading, error, onRetry, on
 
   const posterUrl = getTournamentPoster(tournament);
 
+  let ctaText = 'View Details & Register →';
+  if (isClosed) {
+    ctaText = 'View Details & Teams →';
+  } else if (waitlistOpen) {
+    ctaText = 'View Details & Join Waitlist →';
+  } else if (isFull) {
+    ctaText = 'View Details & Teams →';
+  }
+
   return (
     <button
       type="button"
-      className={`kdy-tcard ${isFull || isClosed ? 'is-full' : ''}`}
+      className={`kdy-tcard kdy-hud-corners ${isFull || isClosed ? 'is-full' : ''}`}
       onClick={onOpen}
     >
-      {posterUrl && (
-        <div className="kdy-tcard-poster-wrap">
-          <img
-            src={posterUrl}
-            alt={`${tournament.name} poster`}
-            className="kdy-tcard-poster"
-          />
-        </div>
-      )}
-
-      <div className="kdy-tcard-top">
-        <span className="kdy-pill kdy-pill-trial">ADMIN TRIAL</span>
-        <span className={`kdy-pill ${statusClass}`}>{statusLabel}</span>
+      <div className="kdy-tcard-poster-wrap">
+        <PosterImage
+          src={posterUrl}
+          alt={`${tournament.name} poster`}
+          className="kdy-tcard-poster"
+        />
+        <span className={`kdy-pill ${statusClass} kdy-tcard-status-overlay`}>
+          {!isClosed && !isFull && <span className="kdy-pill-dot" aria-hidden="true" />}
+          {statusLabel}
+        </span>
       </div>
 
       <h4 className="kdy-tcard-title">{tournament.name}</h4>
@@ -69,11 +80,17 @@ export default function TournamentCard({ tournament, loading, error, onRetry, on
         {tournament.game} • {tournament.mode} • {tournament.map_name}
       </p>
 
+      <div className="kdy-tcard-meta-line">
+        <span>{tournament.schedule_label}</span>
+        <span>•</span>
+        <span className="kdy-tcard-fee-badge">{tournament.entry_fee_label}</span>
+      </div>
+
       <div className="kdy-progress-wrap">
         <div className="kdy-progress-header">
           <span>Slots Filled</span>
           <strong>
-            {registeredCount} / {maxTeams} Teams Registered
+            {registeredCount} / {maxTeams} Teams
           </strong>
         </div>
         <div className="kdy-progress-track">
@@ -85,8 +102,8 @@ export default function TournamentCard({ tournament, loading, error, onRetry, on
       </div>
 
       <div className="kdy-tcard-footer">
-        <span>Entry: {tournament.entry_fee}</span>
-        <span>View Details & Register →</span>
+        <span>Prize: {tournament.prize_pool_label}</span>
+        <span>{ctaText}</span>
       </div>
     </button>
   );

@@ -4,13 +4,21 @@ CREATE TABLE IF NOT EXISTS tournaments (
   game TEXT NOT NULL,
   mode TEXT NOT NULL,
   map_name TEXT NOT NULL,
-  max_teams INTEGER NOT NULL,
+  poster_url TEXT NOT NULL,
+  max_teams INTEGER NOT NULL CHECK (max_teams >= 1),
   players_per_team INTEGER NOT NULL DEFAULT 2,
-  entry_fee TEXT NOT NULL DEFAULT 'Free (Trial)',
-  prize_pool TEXT NOT NULL DEFAULT 'Test Event',
+  entry_fee_amount INTEGER NOT NULL DEFAULT 10,
+  entry_fee_label TEXT NOT NULL DEFAULT '₹10 per team',
+  prize_pool_label TEXT NOT NULL DEFAULT '₹150',
+  schedule_label TEXT NOT NULL DEFAULT 'Sun, 27 Dec 2026 | 11:00 AM – 3:00 PM IST',
+  checkin_label TEXT NOT NULL DEFAULT 'Check-in: 10:45 AM IST',
+  stream_label TEXT NOT NULL DEFAULT 'Live Stream from Semi-Finals',
   rules_summary TEXT NOT NULL,
+  waitlist_enabled INTEGER NOT NULL DEFAULT 1 CHECK (waitlist_enabled IN (0, 1)),
+  max_waitlist INTEGER NOT NULL DEFAULT 12 CHECK (max_waitlist >= 0),
   status TEXT NOT NULL DEFAULT 'open'
-    CHECK (status IN ('open', 'closed', 'completed')),
+    CHECK (status IN ('open', 'closed', 'completed', 'hidden')),
+  sort_order INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -18,71 +26,71 @@ CREATE TABLE IF NOT EXISTS registrations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   tournament_slug TEXT NOT NULL,
   reg_code TEXT NOT NULL UNIQUE,
-
-  -- Team identity
   team_name TEXT NOT NULL COLLATE NOCASE,
-  team_tag TEXT NOT NULL COLLATE NOCASE,
-
-  -- IGL (Player 1) details
+  team_tag TEXT COLLATE NOCASE,
   igl_name TEXT NOT NULL,
-  igl_ign TEXT NOT NULL,
-  igl_uid TEXT NOT NULL,
-  phone_number TEXT NOT NULL,
-  email TEXT NOT NULL COLLATE NOCASE,
-  igl_discord TEXT,
-
-  -- Teammate (Player 2) details
-  player2_name TEXT,
-  player2_ign TEXT NOT NULL,
-  player2_uid TEXT NOT NULL,
-
-  -- Optional substitute (matches rulebook: up to 1 sub)
+  whatsapp_number TEXT NOT NULL,
+  igl_ign TEXT,
+  igl_uid TEXT,
+  player2_ign TEXT,
+  player2_uid TEXT,
   sub_ign TEXT,
   sub_uid TEXT,
-
-  -- Ops & future paid-event fields
-  status TEXT NOT NULL DEFAULT 'confirmed'
-    CHECK (status IN ('pending', 'confirmed', 'rejected', 'disqualified', 'cancelled')),
   payment_utr TEXT,
-  terms_accepted INTEGER NOT NULL DEFAULT 1
-    CHECK (terms_accepted = 1),
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'confirmed', 'waitlist', 'rejected', 'cancelled', 'disqualified')),
+  admin_note TEXT,
+  terms_accepted INTEGER NOT NULL DEFAULT 1 CHECK (terms_accepted = 1),
   registered_at TEXT NOT NULL DEFAULT (datetime('now')),
-
-  FOREIGN KEY (tournament_slug) REFERENCES tournaments(slug),
-  UNIQUE (tournament_slug, team_name),
-  UNIQUE (tournament_slug, team_tag),
-  UNIQUE (tournament_slug, phone_number),
-  UNIQUE (tournament_slug, email),
-  CHECK (igl_uid != player2_uid),
-  CHECK (sub_uid IS NULL OR (sub_uid != igl_uid AND sub_uid != player2_uid))
+  verified_at TEXT,
+  FOREIGN KEY (tournament_slug) REFERENCES tournaments(slug)
 );
 
-CREATE INDEX IF NOT EXISTS idx_reg_tournament_id
-  ON registrations(tournament_slug, id ASC);
+-- Partial unique indexes allow rejected/cancelled teams to re-register cleanly
+CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_team_name
+  ON registrations(tournament_slug, team_name)
+  WHERE status IN ('pending', 'confirmed', 'waitlist');
 
-CREATE INDEX IF NOT EXISTS idx_reg_igl_uid
-  ON registrations(tournament_slug, igl_uid);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_whatsapp
+  ON registrations(tournament_slug, whatsapp_number)
+  WHERE status IN ('pending', 'confirmed', 'waitlist');
 
-CREATE INDEX IF NOT EXISTS idx_reg_p2_uid
-  ON registrations(tournament_slug, player2_uid);
+CREATE INDEX IF NOT EXISTS idx_reg_tournament_status_id
+  ON registrations(tournament_slug, status, id ASC);
 
-CREATE INDEX IF NOT EXISTS idx_reg_sub_uid
-  ON registrations(tournament_slug, sub_uid)
-  WHERE sub_uid IS NOT NULL;
+CREATE TABLE IF NOT EXISTS payment_proofs (
+  registration_id INTEGER PRIMARY KEY,
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'image/webp')),
+  size_bytes INTEGER NOT NULL,
+  data_url TEXT NOT NULL,
+  uploaded_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (registration_id) REFERENCES registrations(id) ON DELETE CASCADE
+);
 
+-- Seed BGMI Winter Clash 2026
 INSERT OR IGNORE INTO tournaments (
-  slug, name, game, mode, map_name, max_teams, players_per_team,
-  entry_fee, prize_pool, rules_summary, status
+  slug, name, game, mode, map_name, poster_url,
+  max_teams, players_per_team, entry_fee_amount, entry_fee_label,
+  prize_pool_label, schedule_label, checkin_label, stream_label,
+  rules_summary, waitlist_enabled, max_waitlist, status, sort_order
 ) VALUES (
-  'kdy-admin-trial-cup',
-  'KDY ADMIN TRIAL CUP',
-  'PUBG Mobile',
+  'bgmi-winter-clash-2026',
+  'BGMI WINTER CLASH 2026',
+  'BGMI',
   '2v2 Duo TDM (TPP)',
   'Warehouse',
-  4,
+  '/images/winter-clash-2026.png',
+  24,
   2,
-  'Free (Admin Trial)',
-  'Testing Only',
-  'Trial tournament to test live registrations, 4-team cap enforcement, database writes, and real-time team list updates. 2 players per team (+1 optional sub), M416 only, Slide OFF.',
-  'open'
+  10,
+  '₹10 per team',
+  '₹150',
+  'Sun, 27 Dec 2026 | 11:00 AM – 3:00 PM IST',
+  'Check-in: 10:45 AM IST',
+  'Live Stream from Semi-Finals',
+  'Single Elimination (Bo1) • M416 Only • Slide OFF • No grenades, pistols, shotguns, SMGs, or crate guns • First to 20 kills • 5-min walkover rule • Screen recording required from Quarter-Finals onwards • Full ₹10 refund if cancelled by KDY.',
+  1,
+  12,
+  'open',
+  1
 );

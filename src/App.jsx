@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchTournament } from './lib/tournamentsApi'
+import { fetchTournaments } from './lib/tournamentsApi'
 import TournamentCard from './components/tournaments/TournamentCard'
 import TournamentDetailsModal from './components/tournaments/TournamentDetailsModal'
 import RegistrationFormModal from './components/tournaments/RegistrationFormModal'
 import RegisteredTeamsModal from './components/tournaments/RegisteredTeamsModal'
+import AdminPanel from './components/admin/AdminPanel'
 
 // ===== EDIT YOUR CONTENT HERE =====
 const CONTACT = {
@@ -13,8 +14,6 @@ const CONTACT = {
   instagramHandle: '@your_handle',
   discord: 'https://discord.gg/YOUR_INVITE',
 }
-
-const TRIAL_TOURNAMENT_SLUG = 'kdy-admin-trial-cup'
 
 const MEDIA = ['Season highlight reel', 'Match day photos', 'Player interviews', 'Bootcamp vlog', 'Clutch moments']
 // ==================================
@@ -65,12 +64,19 @@ function Header() {
   )
 }
 
-function Hero() {
+function Hero({ featuredTournament }) {
+  const slotsText = featuredTournament?.max_teams ? `${featuredTournament.max_teams} SLOTS` : '24 SLOTS'
+  const entryText = featuredTournament?.entry_fee_label ? featuredTournament.entry_fee_label.toUpperCase() : '₹10 ENTRY'
+
   return (
     <div className="hero" id="home">
       <div className="hero-inner">
-        <h1 className="sr">KDY Esports</h1>
         <img className="herologo" src="/logo.png" alt="KDY Esports logo" />
+        <span className="kdy-tag-crimson">SEASON 01 // BGMI</span>
+        <h1 className="hero-headline">
+          <span className="kdy-text-gold-metal">KDY</span>{' '}
+          <span style={{ color: 'var(--frost)' }}>ESPORTS</span>
+        </h1>
         <div className="hero-divider" aria-hidden="true">
           <span className="hero-divider-line" />
           <span className="hero-divider-diamond" />
@@ -80,6 +86,21 @@ function Hero() {
         <div className="btns">
           <a href="#tournaments" className="btn">View tournaments</a>
           <a href="#contact" className="btn alt">Join us</a>
+        </div>
+
+        <div className="kdy-hero-stats">
+          <div className="kdy-hero-stat kdy-glass kdy-hud-corners">
+            <strong className="kdy-text-gold-metal">{slotsText}</strong>
+            <span>Tournament Cap</span>
+          </div>
+          <div className="kdy-hero-stat kdy-glass kdy-hud-corners">
+            <strong className="kdy-text-gold-metal">{entryText}</strong>
+            <span>Per Team</span>
+          </div>
+          <div className="kdy-hero-stat kdy-glass kdy-hud-corners">
+            <strong style={{ color: 'var(--crimson-hi)' }}>LIVE STREAM</strong>
+            <span>Semi-Finals+</span>
+          </div>
         </div>
       </div>
     </div>
@@ -94,61 +115,19 @@ function Ticker() {
   return <div className="ticker"><div>{line}</div></div>
 }
 
-function Tournaments() {
-  const [tournament, setTournament] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+function Tournaments({
+  tournaments,
+  loading,
+  error,
+  onRetry,
+  onSlotsSync,
+}) {
+  const [selectedSlug, setSelectedSlug] = useState(null)
   const [activeModal, setActiveModal] = useState(null) // null | 'details' | 'register' | 'teams'
-  const controllerRef = useRef(null)
 
-  const loadTournament = useCallback(async () => {
-    if (controllerRef.current) {
-      controllerRef.current.abort()
-    }
-    const controller = new AbortController()
-    controllerRef.current = controller
-
-    setLoading((prev) => (tournament ? prev : true))
-    setError('')
-
-    try {
-      const data = await fetchTournament(TRIAL_TOURNAMENT_SLUG, {
-        signal: controller.signal,
-      })
-      if (!controller.signal.aborted) {
-        setTournament(data)
-        setLoading(false)
-      }
-    } catch (err) {
-      if (err?.name === 'AbortError') return
-      setError(err?.message || 'Unable to load tournament details.')
-      setLoading(false)
-    }
-  }, [tournament])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    controllerRef.current = controller
-
-    fetchTournament(TRIAL_TOURNAMENT_SLUG, { signal: controller.signal })
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setTournament(data)
-          setLoading(false)
-        }
-      })
-      .catch((err) => {
-        if (err?.name === 'AbortError') return
-        setError(err?.message || 'Unable to load tournament details.')
-        setLoading(false)
-      })
-
-    return () => controller.abort()
-  }, [])
-
-  const handleSlotsSync = useCallback((counts) => {
-    setTournament((prev) => (prev ? { ...prev, ...counts } : prev))
-  }, [])
+  const selectedTournament = tournaments.find((t) => t.slug === selectedSlug) || null
+  const activeTournaments = tournaments.filter((t) => t.status !== 'completed')
+  const pastTournaments = tournaments.filter((t) => t.status === 'completed')
 
   return (
     <section id="tournaments">
@@ -159,29 +138,36 @@ function Tournaments() {
 
       <div className="row">
         <h3>
-          <span className="dot"></span>Ongoing Tournaments
+          <span className="dot gold"></span>Upcoming & Live Tournaments
         </h3>
       </div>
 
-      <div className="kdy-empty-card">
-        No ongoing tournaments right now. Check out our upcoming events below.
-      </div>
-
-      <div className="row">
-        <h3>
-          <span className="dot gold"></span>Upcoming Tournaments
-        </h3>
-      </div>
-
-      <div className="kdy-tournaments-grid">
-        <TournamentCard
-          tournament={tournament}
-          loading={loading}
-          error={error}
-          onRetry={loadTournament}
-          onOpen={() => setActiveModal('details')}
-        />
-      </div>
+      {loading ? (
+        <div className="kdy-tournaments-grid">
+          <TournamentCard loading />
+        </div>
+      ) : error ? (
+        <div className="kdy-tournaments-grid">
+          <TournamentCard error={error} onRetry={onRetry} />
+        </div>
+      ) : activeTournaments.length === 0 ? (
+        <div className="kdy-empty-card">
+          No upcoming tournaments right now. Follow our socials for the next announcement!
+        </div>
+      ) : (
+        <div className="kdy-tournaments-grid">
+          {activeTournaments.map((item) => (
+            <TournamentCard
+              key={item.slug}
+              tournament={item}
+              onOpen={() => {
+                setSelectedSlug(item.slug)
+                setActiveModal('details')
+              }}
+            />
+          ))}
+        </div>
+      )}
 
       <div className="row">
         <h3>
@@ -189,34 +175,49 @@ function Tournaments() {
         </h3>
       </div>
 
-      <div className="kdy-empty-card">
-        No past tournaments recorded yet. Completed events and results will appear here.
-      </div>
+      {pastTournaments.length === 0 ? (
+        <div className="kdy-empty-card">
+          No past tournaments recorded yet. Completed events and results will appear here.
+        </div>
+      ) : (
+        <div className="kdy-tournaments-grid">
+          {pastTournaments.map((item) => (
+            <TournamentCard
+              key={item.slug}
+              tournament={item}
+              onOpen={() => {
+                setSelectedSlug(item.slug)
+                setActiveModal('details')
+              }}
+            />
+          ))}
+        </div>
+      )}
 
-      {activeModal === 'details' && tournament && (
+      {activeModal === 'details' && selectedTournament && (
         <TournamentDetailsModal
-          tournament={tournament}
+          tournament={selectedTournament}
           onClose={() => setActiveModal(null)}
           onRegisterClick={() => setActiveModal('register')}
           onViewTeamsClick={() => setActiveModal('teams')}
         />
       )}
 
-      {activeModal === 'register' && tournament && (
+      {activeModal === 'register' && selectedTournament && (
         <RegistrationFormModal
-          tournament={tournament}
+          tournament={selectedTournament}
           onClose={() => setActiveModal(null)}
-          onSuccess={loadTournament}
+          onSuccess={onRetry}
           onViewTeams={() => setActiveModal('teams')}
         />
       )}
 
-      {activeModal === 'teams' && (
+      {activeModal === 'teams' && selectedTournament && (
         <RegisteredTeamsModal
-          slug={TRIAL_TOURNAMENT_SLUG}
-          tournamentName={tournament?.name || 'KDY ADMIN TRIAL CUP'}
+          slug={selectedTournament.slug}
+          tournamentName={selectedTournament.name}
           onClose={() => setActiveModal(null)}
-          onSlotsSync={handleSlotsSync}
+          onSlotsSync={(counts) => onSlotsSync(selectedTournament.slug, counts)}
         />
       )}
     </section>
@@ -246,7 +247,7 @@ function Contact() {
   return (
     <section id="contact">
       <h2>Contact us</h2>
-      <p className="lead">Join the community, ask about trials or talk sponsorships.</p>
+      <p className="lead">Join the community, ask about tournaments or talk sponsorships.</p>
       <div className="contact">
         {items.map((c) => (
           <a className="c" key={c.title} href={c.href} {...(c.ext ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
@@ -261,18 +262,96 @@ function Contact() {
 }
 
 export default function App() {
+  const isAdminRoute =
+    typeof window !== 'undefined' &&
+    window.location.pathname.replace(/\/+$/, '') === '/admin'
+
+  const [tournaments, setTournaments] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const controllerRef = useRef(null)
+
+  const loadTournaments = useCallback(async () => {
+    if (isAdminRoute) return
+    if (controllerRef.current) {
+      controllerRef.current.abort()
+    }
+    const controller = new AbortController()
+    controllerRef.current = controller
+
+    setError('')
+    try {
+      const data = await fetchTournaments({ signal: controller.signal })
+      if (!controller.signal.aborted) {
+        setTournaments(data?.tournaments || [])
+        setLoading(false)
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') return
+      setError(err?.message || 'Unable to load tournaments.')
+      setLoading(false)
+    }
+  }, [isAdminRoute])
+
+  useEffect(() => {
+    if (isAdminRoute) return
+    const controller = new AbortController()
+    controllerRef.current = controller
+
+    fetchTournaments({ signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setTournaments(data?.tournaments || [])
+          setLoading(false)
+        }
+      })
+      .catch((err) => {
+        if (err?.name === 'AbortError') return
+        setError(err?.message || 'Unable to load tournaments.')
+        setLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [isAdminRoute])
+
+  const handleSlotsSync = useCallback((slug, counts) => {
+    setTournaments((prev) =>
+      prev.map((t) => (t.slug === slug ? { ...t, ...counts } : t))
+    )
+  }, [])
+
+  if (isAdminRoute) {
+    return (
+      <>
+        <div className="kdy-bg-canvas" aria-hidden="true" />
+        <div className="kdy-root-shell">
+          <AdminPanel />
+        </div>
+      </>
+    )
+  }
+
   return (
     <>
-      <Header />
-      <Hero />
-      <Ticker />
-      <Tournaments />
-      <Media />
-      <Contact />
-      <footer>
-        <span className="logo"><b style={{ color: 'var(--gold)' }}>KDY</b> <i style={{ color: 'var(--red)', fontStyle: 'normal' }}>ESPORTS</i></span>
-        © 2026 KDY Esports. All rights reserved.
-      </footer>
+      <div className="kdy-bg-canvas" aria-hidden="true" />
+      <div className="kdy-root-shell">
+        <Header />
+        <Hero featuredTournament={tournaments[0] || null} />
+        <Ticker />
+        <Tournaments
+          tournaments={tournaments}
+          loading={loading}
+          error={error}
+          onRetry={loadTournaments}
+          onSlotsSync={handleSlotsSync}
+        />
+        <Media />
+        <Contact />
+        <footer>
+          <span className="logo"><b style={{ color: 'var(--gold-hi)' }}>KDY</b> <i style={{ color: 'var(--crimson-hi)', fontStyle: 'normal' }}>ESPORTS</i></span>
+          © 2026 KDY Esports. All rights reserved.
+        </footer>
+      </div>
     </>
   )
 }
