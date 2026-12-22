@@ -1,6 +1,6 @@
 export const PAYMENT_CONFIG = {
-  gpayNumber: '+91 62820 45466',        // Replace with real GPay number
-  gpayRawDigits: '916282045466',        // Digits only for copy/UPI links
+  gpayNumber: '+91 86064 44255',        // Replace with real GPay number
+  gpayRawDigits: '918606444255',        // Digits only for copy/UPI links
   gpayAccountName: 'Vishnu R',    // Exact banking name shown on GPay
   gpayQrImage: '/images/gpay-qr.png',   // Place cropped QR image here
   adminWhatsappNumber: '+91 62820 45466', // Replace with real WhatsApp number
