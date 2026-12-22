@@ -8,40 +8,13 @@ import AdminPanel from './components/admin/AdminPanel'
 
 // ===== EDIT YOUR CONTENT HERE =====
 const CONTACT = {
-  whatsapp: 'https://chat.whatsapp.com/YOUR_GROUP_LINK',
-  email: 'contact@kdyesports.com',
-  instagram: 'https://instagram.com/YOUR_HANDLE',
-  instagramHandle: '@your_handle',
-  discord: 'https://discord.gg/YOUR_INVITE',
+  whatsapp: 'https://chat.whatsapp.com/EoyQO34RsLa2GeDWiPYQxI?s=cl&p=a&iam=2',
+  email: 'contact.kdyesports@gmail.com',
+  instagram: 'https://www.instagram.com/kdyesports.official?dmpr=dWlnYjI2bnBlNTJs',
+  instagramHandle: '@kdyesports.official',
+  discord: 'https://discord.gg/WX5CE53PT',
 }
-
-const MEDIA = ['Season highlight reel', 'Match day photos', 'Player interviews', 'Bootcamp vlog', 'Clutch moments']
 // ==================================
-
-function Arrows({ onScroll }) {
-  return (
-    <div className="arrows">
-      <button className="arrow" aria-label="Previous" onClick={() => onScroll(-1)}>‹</button>
-      <button className="arrow" aria-label="Next" onClick={() => onScroll(1)}>›</button>
-    </div>
-  )
-}
-
-// Horizontal scroller with arrows. `heading` is the node shown on the left.
-function Slider({ heading, trackClass = '', rowStyle, children }) {
-  const track = useRef(null)
-  const scroll = (dir) =>
-    track.current.scrollBy({ left: dir * track.current.clientWidth * 0.8 })
-  return (
-    <>
-      <div className="row" style={rowStyle}>
-        {heading}
-        <Arrows onScroll={scroll} />
-      </div>
-      <div className={`track ${trackClass}`} ref={track}>{children}</div>
-    </>
-  )
-}
 
 function Header() {
   const [open, setOpen] = useState(false)
@@ -56,7 +29,6 @@ function Header() {
         <button className="menu" aria-label="Open menu" onClick={() => setOpen(!open)}>☰</button>
         <nav className={open ? 'open' : ''}>
           <a href="#tournaments" onClick={close}>Tournaments</a>
-          <a href="#media" onClick={close}>Media</a>
           <a href="#contact" className="cta" onClick={close}>Contact us</a>
         </nav>
       </div>
@@ -64,10 +36,7 @@ function Header() {
   )
 }
 
-function Hero({ featuredTournament }) {
-  const slotsText = featuredTournament?.max_teams ? `${featuredTournament.max_teams} SLOTS` : '24 SLOTS'
-  const entryText = featuredTournament?.entry_fee_label ? featuredTournament.entry_fee_label.toUpperCase() : '₹10 ENTRY'
-
+function Hero() {
   return (
     <div className="hero" id="home">
       <div className="hero-inner">
@@ -86,21 +55,6 @@ function Hero({ featuredTournament }) {
         <div className="btns">
           <a href="#tournaments" className="btn">View tournaments</a>
           <a href="#contact" className="btn alt">Join us</a>
-        </div>
-
-        <div className="kdy-hero-stats">
-          <div className="kdy-hero-stat kdy-glass kdy-hud-corners">
-            <strong className="kdy-text-gold-metal">{slotsText}</strong>
-            <span>Tournament Cap</span>
-          </div>
-          <div className="kdy-hero-stat kdy-glass kdy-hud-corners">
-            <strong className="kdy-text-gold-metal">{entryText}</strong>
-            <span>Per Team</span>
-          </div>
-          <div className="kdy-hero-stat kdy-glass kdy-hud-corners">
-            <strong style={{ color: 'var(--crimson-hi)' }}>LIVE STREAM</strong>
-            <span>Semi-Finals+</span>
-          </div>
         </div>
       </div>
     </div>
@@ -224,19 +178,6 @@ function Tournaments({
   )
 }
 
-function Media() {
-  return (
-    <section id="media">
-      <Slider heading={<h2>Media</h2>} trackClass="media" rowStyle={{ marginTop: 0 }}>
-        {MEDIA.map((m) => (
-          <a href="#" className="tile" key={m}>{m}</a>
-        ))}
-      </Slider>
-      <p className="lead" style={{ marginTop: '.5rem' }}>Highlights, clips and behind-the-scenes from the KDY camp.</p>
-    </section>
-  )
-}
-
 function Contact() {
   const items = [
     { icon: '💬', title: 'WhatsApp group', text: 'Join our community chat', href: CONTACT.whatsapp, ext: true },
@@ -336,7 +277,7 @@ export default function App() {
       <div className="kdy-bg-canvas" aria-hidden="true" />
       <div className="kdy-root-shell">
         <Header />
-        <Hero featuredTournament={tournaments[0] || null} />
+        <Hero />
         <Ticker />
         <Tournaments
           tournaments={tournaments}
@@ -345,7 +286,6 @@ export default function App() {
           onRetry={loadTournaments}
           onSlotsSync={handleSlotsSync}
         />
-        <Media />
         <Contact />
         <footer>
           <span className="logo"><b style={{ color: 'var(--gold-hi)' }}>KDY</b> <i style={{ color: 'var(--crimson-hi)', fontStyle: 'normal' }}>ESPORTS</i></span>
