@@ -401,9 +401,9 @@ async function handleGetTournamentTeams(env, slug) {
 
   const formatted = formatTournamentRow(row);
 
-  // STRICT PRIVACY WHITELIST — never select or return igl_name, whatsapp_number, UIDs, UTR, admin_note, or payment_proofs
+  // STRICT PRIVACY WHITELIST — never select or return whatsapp_number, UIDs, UTR, admin_note, or payment_proofs
   const { results } = await env.DB.prepare(
-    `SELECT id, reg_code, team_name, team_tag, igl_ign, player2_ign, status, registered_at
+    `SELECT id, reg_code, team_name, team_tag, igl_name, status, registered_at
      FROM registrations
      WHERE tournament_slug = ?1
        AND status IN ('confirmed', 'pending', 'waitlist')
@@ -1284,6 +1284,122 @@ async function handleAdminUpdateStatus(request, env, id) {
   return json({ success: true, registration: updated });
 }
 
+async function handleAdminUpdateRegistration(request, env, id) {
+  const parsed = await parseJsonBody(request);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
+
+  const existing = await env.DB.prepare(
+    `SELECT id, tournament_slug
+     FROM registrations
+     WHERE id = ?1`
+  )
+    .bind(id)
+    .first();
+
+  if (!existing) {
+    return json({ error: 'Registration not found.' }, 404);
+  }
+
+  const validation = validateRegistrationPayload(body, { requireTerms: false });
+  const fieldErrors = validation.ok ? {} : { ...validation.fieldErrors };
+
+  const rawAdminNote =
+    body.admin_note !== undefined && body.admin_note !== null
+      ? clean(String(body.admin_note)).replace(/\s+/g, ' ')
+      : '';
+  if (rawAdminNote.length > 300) {
+    fieldErrors.admin_note = 'Admin note must be 300 characters or fewer.';
+  }
+  const adminNote = rawAdminNote || null;
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return json({ error: Object.values(fieldErrors)[0], fieldErrors }, 400);
+  }
+
+  const data = validation.data;
+
+  try {
+    await env.DB.prepare(
+      `UPDATE registrations
+       SET team_name = ?2,
+           team_tag = ?3,
+           igl_name = ?4,
+           whatsapp_number = ?5,
+           igl_ign = ?6,
+           igl_uid = ?7,
+           player2_ign = ?8,
+           player2_uid = ?9,
+           sub_ign = ?10,
+           sub_uid = ?11,
+           payment_utr = ?12,
+           admin_note = ?13
+       WHERE id = ?1`
+    )
+      .bind(
+        id,
+        data.teamName,
+        data.teamTag,
+        data.iglName,
+        data.whatsappNumber,
+        data.iglIgn,
+        data.iglUid,
+        data.player2Ign,
+        data.player2Uid,
+        data.subIgn,
+        data.subUid,
+        data.paymentUtr,
+        adminNote
+      )
+      .run();
+  } catch (err) {
+    const msg = err?.message || '';
+    if (msg.includes('UNIQUE constraint failed')) {
+      if (msg.includes('team_name') || msg.includes('idx_unique_active_team_name')) {
+        return json(
+          {
+            error: 'Another active registration already uses this team name.',
+            fieldErrors: { team_name: 'This team name is already registered.' },
+          },
+          409
+        );
+      }
+      if (msg.includes('whatsapp_number') || msg.includes('idx_unique_active_whatsapp')) {
+        return json(
+          {
+            error: 'Another active registration already uses this WhatsApp number.',
+            fieldErrors: { whatsapp_number: 'This WhatsApp number is already registered.' },
+          },
+          409
+        );
+      }
+      return json({ error: 'A registration with these details already exists.' }, 409);
+    }
+    throw err;
+  }
+
+  const updatedRow = await env.DB.prepare(
+    `SELECT
+       r.id, r.reg_code, r.team_name, r.team_tag,
+       r.igl_name, r.whatsapp_number, r.igl_ign, r.igl_uid,
+       r.player2_ign, r.player2_uid, r.sub_ign, r.sub_uid,
+       r.payment_utr, r.status, r.admin_note, r.registered_at, r.verified_at,
+       EXISTS(SELECT 1 FROM payment_proofs p WHERE p.registration_id = r.id) AS has_proof
+     FROM registrations r
+     WHERE r.id = ?1`
+  )
+    .bind(id)
+    .first();
+
+  return json({
+    success: true,
+    registration: {
+      ...updatedRow,
+      has_proof: Boolean(updatedRow?.has_proof),
+    },
+  });
+}
+
 async function handleAdminUpdateSettings(request, env, slug) {
   const contentType = request.headers.get('content-type') || '';
   if (!contentType.toLowerCase().includes('application/json')) {
@@ -1472,6 +1588,13 @@ async function handleApi(request, env, url, ctx) {
       const id = Number(adminStatusMatch[1]);
       if (method !== 'PATCH') return json({ error: 'Method not allowed.' }, 405);
       return handleAdminUpdateStatus(request, env, id);
+    }
+
+    const adminRegEditMatch = path.match(/^\/api\/admin\/registrations\/(\d+)$/);
+    if (adminRegEditMatch) {
+      const id = Number(adminRegEditMatch[1]);
+      if (method !== 'PATCH') return json({ error: 'Method not allowed.' }, 405);
+      return handleAdminUpdateRegistration(request, env, id);
     }
   }
 

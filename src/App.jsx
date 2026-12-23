@@ -41,7 +41,6 @@ function Hero() {
     <div className="hero" id="home">
       <div className="hero-inner">
         <img className="herologo" src="/logo.png" alt="KDY Esports logo" />
-        <span className="kdy-tag-crimson">SEASON 01 // BGMI</span>
         <h1 className="hero-headline">
           <span className="kdy-text-gold-metal">KDY</span>{' '}
           <span style={{ color: 'var(--frost)' }}>ESPORTS</span>

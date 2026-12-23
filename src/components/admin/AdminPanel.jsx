@@ -8,6 +8,7 @@ import {
   formatUtcToIst,
 } from '../../lib/tournamentsApi';
 import AddTeamWhatsappModal from './AddTeamWhatsappModal';
+import EditTeamModal from './EditTeamModal';
 
 const DEFAULT_SLUG = 'bgmi-winter-clash-2026';
 const SESSION_KEY = 'kdy_admin_secret';
@@ -81,6 +82,7 @@ export default function AdminPanel() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [updatingId, setUpdatingId] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingReg, setEditingReg] = useState(null);
   const [proofModal, setProofModal] = useState(null); // { reg, loading, error, proof, zoomed }
 
   const loadAdminData = useCallback(async (secretToUse) => {
@@ -556,6 +558,13 @@ export default function AdminPanel() {
                     </td>
                     <td>
                       <div className="kdy-admin-actions">
+                        <button
+                          type="button"
+                          className="kdy-btn-outline kdy-btn-sm"
+                          onClick={() => setEditingReg(reg)}
+                        >
+                          Edit
+                        </button>
                         {reg.has_proof && (
                           <button
                             type="button"
@@ -639,6 +648,23 @@ export default function AdminPanel() {
             }
             setActionSuccess(
               `Added ${res?.registration?.team_name || 'team'} (${res?.registration?.reg_code || ''}) via WhatsApp.`
+            );
+          }}
+        />
+      )}
+
+      {/* Edit Team Details Modal */}
+      {editingReg && (
+        <EditTeamModal
+          registration={editingReg}
+          adminSecret={adminSecret}
+          onClose={() => setEditingReg(null)}
+          onUpdated={(updatedReg) => {
+            setRegistrations((prev) =>
+              prev.map((item) => (item.id === updatedReg.id ? updatedReg : item))
+            );
+            setActionSuccess(
+              `Updated details for ${updatedReg.team_name} (${updatedReg.reg_code}).`
             );
           }}
         />

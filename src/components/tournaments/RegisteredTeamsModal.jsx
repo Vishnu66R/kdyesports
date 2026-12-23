@@ -13,11 +13,6 @@ function formatStatusBadge(status) {
   return { label: 'WAITLIST', className: 'kdy-pill-slate' };
 }
 
-function formatIgns(team) {
-  const igns = [team.igl_ign, team.player2_ign].filter(Boolean);
-  return igns.length > 0 ? igns.join(' / ') : '—';
-}
-
 export default function RegisteredTeamsModal({
   slug,
   tournamentName,
@@ -216,7 +211,7 @@ export default function RegisteredTeamsModal({
                     <th>#</th>
                     <th>Reg Code</th>
                     <th>Team Name [TAG]</th>
-                    <th>IGNs</th>
+                    <th>IGL Name</th>
                     <th>Status</th>
                     <th>Time (IST)</th>
                   </tr>
@@ -242,7 +237,7 @@ export default function RegisteredTeamsModal({
                             <span style={{ color: '#d4af37' }}> [{team.team_tag}]</span>
                           ) : null}
                         </td>
-                        <td>{formatIgns(team)}</td>
+                        <td>{team.igl_name || '—'}</td>
                         <td>
                           <span className={`kdy-pill ${badge.className}`}>{badge.label}</span>
                         </td>
@@ -283,7 +278,7 @@ export default function RegisteredTeamsModal({
                       ) : null}
                     </div>
                     <div style={{ fontSize: '0.86rem', color: '#d4d4d8', lineHeight: 1.5 }}>
-                      <div>IGNs: {formatIgns(team)}</div>
+                      <div>IGL Name: {team.igl_name || '—'}</div>
                       <div style={{ color: '#9a9aa6', marginTop: '0.25rem' }}>
                         {formatUtcToIst(team.registered_at)}
                       </div>

@@ -136,6 +136,19 @@ export async function adminUpdateRegistrationStatus(id, payload, adminSecret) {
   return parseJsonResponse(response);
 }
 
+export async function adminUpdateRegistration(id, payload, adminSecret) {
+  const response = await fetch(`/api/admin/registrations/${id}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${adminSecret}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  return parseJsonResponse(response);
+}
+
 export async function adminUpdateTournamentSettings(slug, payload, adminSecret) {
   const response = await fetch(
     `/api/admin/tournaments/${encodeURIComponent(slug)}/settings`,
