@@ -78,7 +78,93 @@ export async function registerTeam(slug, payload) {
   return parseJsonResponse(response);
 }
 
+export async function fetchMedia({ signal } = {}) {
+  const response = await fetch('/api/media', {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+  return parseJsonResponse(response);
+}
+
+export function extractYoutubeId(url) {
+  if (!url || typeof url !== 'string') return null;
+  const match = url.match(
+    /(?:youtube\.com\/(?:watch\?v=|live\/|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/
+  );
+  return match ? match[1] : null;
+}
+
+export function getYoutubeThumbnail(url) {
+  const id = extractYoutubeId(url);
+  return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null;
+}
+
 // ===== Protected Admin API =====
+
+export async function adminFetchTournaments(adminSecret, { signal } = {}) {
+  const response = await fetch('/api/admin/tournaments', {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${adminSecret}`,
+    },
+    signal,
+  });
+  return parseJsonResponse(response);
+}
+
+export async function adminUpdateLiveLink(slug, payload, adminSecret) {
+  const response = await fetch(
+    `/api/admin/tournaments/${encodeURIComponent(slug)}/live-link`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${adminSecret}`,
+      },
+      body: JSON.stringify(payload),
+    }
+  );
+  return parseJsonResponse(response);
+}
+
+export async function adminFetchMedia(adminSecret, { signal } = {}) {
+  const response = await fetch('/api/admin/media', {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${adminSecret}`,
+    },
+    signal,
+  });
+  return parseJsonResponse(response);
+}
+
+export async function adminCreateMedia(payload, adminSecret) {
+  const response = await fetch('/api/admin/media', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${adminSecret}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  return parseJsonResponse(response);
+}
+
+export async function adminDeleteMedia(id, adminSecret) {
+  const response = await fetch(`/api/admin/media/${id}`, {
+    method: 'DELETE',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${adminSecret}`,
+    },
+  });
+  return parseJsonResponse(response);
+}
 
 export async function adminFetchRegistrations(slug, adminSecret, { signal } = {}) {
   const response = await fetch(

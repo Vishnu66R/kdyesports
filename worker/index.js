@@ -15,8 +15,50 @@ const VALID_REG_STATUSES = new Set([
   'cancelled',
   'disqualified',
 ]);
-const VALID_TOURNAMENT_STATUSES = new Set(['open', 'closed', 'completed']);
+const VALID_TOURNAMENT_STATUSES = new Set(['open', 'closed', 'completed', 'hidden']);
+const VALID_MEDIA_TYPES = new Set(['video', 'highlight', 'image', 'stream']);
 const HIDDEN_SLUGS = new Set(['kdy-admin-trial-cup']);
+let extendedSchemaReady = false;
+
+function isValidHttpUrl(val) {
+  if (!val) return false;
+  try {
+    const parsed = new URL(val);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+async function ensureExtendedSchema(env) {
+  if (extendedSchemaReady) return;
+  try {
+    const cols = await env.DB.prepare('PRAGMA table_info(tournaments)').all();
+    const hasLiveUrl = (cols?.results || []).some((c) => c.name === 'live_url');
+    if (!hasLiveUrl) {
+      await env.DB.prepare(
+        "ALTER TABLE tournaments ADD COLUMN live_url TEXT NOT NULL DEFAULT ''"
+      ).run();
+    }
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS media_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        media_type TEXT NOT NULL DEFAULT 'video'
+          CHECK (media_type IN ('video', 'highlight', 'image', 'stream')),
+        url TEXT NOT NULL,
+        thumbnail_url TEXT NOT NULL DEFAULT '',
+        tournament_slug TEXT,
+        description TEXT NOT NULL DEFAULT '',
+        is_featured INTEGER NOT NULL DEFAULT 0 CHECK (is_featured IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`
+    ).run();
+    extendedSchemaReady = true;
+  } catch (err) {
+    console.error('ensureExtendedSchema warning:', err);
+  }
+}
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -315,6 +357,7 @@ function formatTournamentRow(row) {
     schedule_label: row.schedule_label,
     checkin_label: row.checkin_label,
     stream_label: row.stream_label,
+    live_url: row.live_url || '',
     rules_summary: row.rules_summary,
     waitlist_enabled: waitlistEnabled,
     max_waitlist: maxWaitlist,
@@ -336,7 +379,7 @@ const TOURNAMENT_SELECT = `
   SELECT
     t.slug, t.name, t.game, t.mode, t.map_name, t.poster_url,
     t.max_teams, t.players_per_team, t.entry_fee_amount, t.entry_fee_label,
-    t.prize_pool_label, t.schedule_label, t.checkin_label, t.stream_label,
+    t.prize_pool_label, t.schedule_label, t.checkin_label, t.stream_label, t.live_url,
     t.rules_summary, t.waitlist_enabled, t.max_waitlist, t.status, t.sort_order, t.created_at,
     (SELECT COUNT(*) FROM registrations r WHERE r.tournament_slug = t.slug AND r.status = 'confirmed') AS confirmed_count,
     (SELECT COUNT(*) FROM registrations r WHERE r.tournament_slug = t.slug AND r.status = 'pending') AS pending_count,
@@ -1473,6 +1516,42 @@ async function handleAdminUpdateSettings(request, env, slug) {
     return json({ error: 'schedule_label cannot be empty.' }, 400);
   }
 
+  const name =
+    body.name !== undefined ? clean(body.name).slice(0, 100) : existing.name;
+  if (!name) return json({ error: 'name cannot be empty.' }, 400);
+
+  const game =
+    body.game !== undefined ? clean(body.game).slice(0, 60) : existing.game;
+  if (!game) return json({ error: 'game cannot be empty.' }, 400);
+
+  const mode =
+    body.mode !== undefined ? clean(body.mode).slice(0, 80) : existing.mode;
+  if (!mode) return json({ error: 'mode cannot be empty.' }, 400);
+
+  const mapName =
+    body.map_name !== undefined ? clean(body.map_name).slice(0, 80) : existing.map_name;
+  if (!mapName) return json({ error: 'map_name cannot be empty.' }, 400);
+
+  const posterUrl =
+    body.poster_url !== undefined ? clean(body.poster_url).slice(0, 300) : existing.poster_url;
+  if (!posterUrl) return json({ error: 'poster_url cannot be empty.' }, 400);
+
+  const checkinLabel =
+    body.checkin_label !== undefined ? clean(body.checkin_label).slice(0, 120) : existing.checkin_label;
+  const streamLabel =
+    body.stream_label !== undefined ? clean(body.stream_label).slice(0, 120) : existing.stream_label;
+  const rulesSummary =
+    body.rules_summary !== undefined ? clean(body.rules_summary).slice(0, 2000) : existing.rules_summary;
+
+  let liveUrl = existing.live_url || '';
+  if (body.live_url !== undefined) {
+    const candidate = clean(body.live_url).slice(0, 500);
+    if (candidate && !isValidHttpUrl(candidate)) {
+      return json({ error: 'live_url must be a valid http:// or https:// URL.' }, 400);
+    }
+    liveUrl = candidate;
+  }
+
   await env.DB.prepare(
     `UPDATE tournaments
      SET max_teams = ?2,
@@ -1481,7 +1560,16 @@ async function handleAdminUpdateSettings(request, env, slug) {
          max_waitlist = ?5,
          prize_pool_label = ?6,
          entry_fee_label = ?7,
-         schedule_label = ?8
+         schedule_label = ?8,
+         name = ?9,
+         game = ?10,
+         mode = ?11,
+         map_name = ?12,
+         poster_url = ?13,
+         checkin_label = ?14,
+         stream_label = ?15,
+         rules_summary = ?16,
+         live_url = ?17
      WHERE slug = ?1`
   )
     .bind(
@@ -1492,7 +1580,16 @@ async function handleAdminUpdateSettings(request, env, slug) {
       maxWaitlist,
       prizePoolLabel,
       entryFeeLabel,
-      scheduleLabel
+      scheduleLabel,
+      name,
+      game,
+      mode,
+      mapName,
+      posterUrl,
+      checkinLabel,
+      streamLabel,
+      rulesSummary,
+      liveUrl
     )
     .run();
 
@@ -1516,10 +1613,178 @@ async function handleAdminUpdateSettings(request, env, slug) {
   });
 }
 
+async function handleAdminGetTournaments(env) {
+  const { results } = await env.DB.prepare(
+    `${TOURNAMENT_SELECT}
+     WHERE t.slug != 'kdy-admin-trial-cup'
+     ORDER BY t.sort_order ASC, t.created_at DESC`
+  ).all();
+
+  return json({
+    tournaments: (results || []).map(formatTournamentRow),
+  });
+}
+
+async function handleAdminUpdateLiveLink(request, env, slug) {
+  const contentType = request.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) {
+    return json({ error: 'Content-Type must be application/json.' }, 415);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: 'Invalid JSON payload.' }, 400);
+  }
+
+  const existing = await env.DB.prepare(
+    `${TOURNAMENT_SELECT}
+     WHERE t.slug = ?1`
+  )
+    .bind(slug)
+    .first();
+
+  if (!existing) {
+    return json({ error: 'Tournament not found.' }, 404);
+  }
+
+  const liveUrl = clean(body.live_url).slice(0, 500);
+  if (liveUrl && !isValidHttpUrl(liveUrl)) {
+    return json({ error: 'Live link must be a valid http:// or https:// URL.' }, 400);
+  }
+
+  const streamLabel =
+    body.stream_label !== undefined
+      ? clean(body.stream_label).slice(0, 120) || existing.stream_label
+      : existing.stream_label;
+
+  await env.DB.prepare(
+    `UPDATE tournaments
+     SET live_url = ?2,
+         stream_label = ?3
+     WHERE slug = ?1`
+  )
+    .bind(slug, liveUrl, streamLabel)
+    .run();
+
+  const updatedRow = await env.DB.prepare(
+    `${TOURNAMENT_SELECT}
+     WHERE t.slug = ?1`
+  )
+    .bind(slug)
+    .first();
+
+  return json({
+    success: true,
+    tournament: formatTournamentRow(updatedRow),
+  });
+}
+
+async function handleGetMedia(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT
+       m.id, m.title, m.media_type, m.url, m.thumbnail_url,
+       m.tournament_slug, m.description, m.is_featured, m.created_at,
+       t.name AS tournament_name
+     FROM media_items m
+     LEFT JOIN tournaments t ON t.slug = m.tournament_slug
+     ORDER BY m.is_featured DESC, m.id DESC`
+  ).all();
+
+  return json({
+    media: results || [],
+  });
+}
+
+async function handleAdminCreateMedia(request, env) {
+  const contentType = request.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) {
+    return json({ error: 'Content-Type must be application/json.' }, 415);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: 'Invalid JSON payload.' }, 400);
+  }
+
+  const title = clean(body.title).slice(0, 140);
+  if (!title) {
+    return json({ error: 'Media title is required.' }, 400);
+  }
+
+  const mediaType = clean(body.media_type || 'video').toLowerCase();
+  if (!VALID_MEDIA_TYPES.has(mediaType)) {
+    return json({ error: 'media_type must be video, highlight, image, or stream.' }, 400);
+  }
+
+  const url = clean(body.url);
+  if (!url) {
+    return json({ error: 'Media URL or uploaded image is required.' }, 400);
+  }
+  const isDataImg = DATA_URL_REGEX.test(url);
+  if (!isDataImg && !isValidHttpUrl(url)) {
+    return json({ error: 'Media URL must be a valid http:// or https:// URL.' }, 400);
+  }
+  if (isDataImg && url.length > 600000) {
+    return json({ error: 'Uploaded image is too large. Please use a smaller image.' }, 400);
+  }
+
+  const thumbnailUrl = clean(body.thumbnail_url).slice(0, 600000);
+  if (thumbnailUrl && !DATA_URL_REGEX.test(thumbnailUrl) && !isValidHttpUrl(thumbnailUrl)) {
+    return json({ error: 'Thumbnail URL must be a valid http:// or https:// URL.' }, 400);
+  }
+
+  const tournamentSlug = clean(body.tournament_slug) || null;
+  if (tournamentSlug && !SLUG_REGEX.test(tournamentSlug)) {
+    return json({ error: 'Invalid tournament_slug.' }, 400);
+  }
+
+  const description = clean(body.description).slice(0, 400);
+  const isFeatured = body.is_featured === true || Number(body.is_featured) === 1 ? 1 : 0;
+
+  const insertRes = await env.DB.prepare(
+    `INSERT INTO media_items (title, media_type, url, thumbnail_url, tournament_slug, description, is_featured)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
+  )
+    .bind(title, mediaType, url, thumbnailUrl, tournamentSlug, description, isFeatured)
+    .run();
+
+  const newId = insertRes?.meta?.last_row_id;
+  const created = await env.DB.prepare(
+    `SELECT
+       m.id, m.title, m.media_type, m.url, m.thumbnail_url,
+       m.tournament_slug, m.description, m.is_featured, m.created_at,
+       t.name AS tournament_name
+     FROM media_items m
+     LEFT JOIN tournaments t ON t.slug = m.tournament_slug
+     WHERE m.id = ?1`
+  )
+    .bind(newId)
+    .first();
+
+  return json({ success: true, item: created }, 201);
+}
+
+async function handleAdminDeleteMedia(env, id) {
+  const existing = await env.DB.prepare('SELECT id FROM media_items WHERE id = ?1')
+    .bind(id)
+    .first();
+  if (!existing) {
+    return json({ error: 'Media item not found.' }, 404);
+  }
+  await env.DB.prepare('DELETE FROM media_items WHERE id = ?1').bind(id).run();
+  return json({ success: true, deletedId: id });
+}
+
 async function handleApi(request, env, url, ctx) {
   if (!env.DB) {
     return json({ error: 'Database binding (DB) is not configured.' }, 500);
   }
+
+  await ensureExtendedSchema(env);
 
   const path = url.pathname;
   const method = request.method.toUpperCase();
@@ -1528,6 +1793,11 @@ async function handleApi(request, env, url, ctx) {
   if (path === '/api/tournaments') {
     if (method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
     return handleGetTournaments(env);
+  }
+
+  if (path === '/api/media') {
+    if (method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
+    return handleGetMedia(env);
   }
 
   const singleMatch = path.match(/^\/api\/tournaments\/([^/]+)$/);
@@ -1558,6 +1828,32 @@ async function handleApi(request, env, url, ctx) {
   if (path.startsWith('/api/admin/')) {
     const auth = verifyAdmin(request, env);
     if (!auth.ok) return auth.response;
+
+    if (path === '/api/admin/tournaments') {
+      if (method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
+      return handleAdminGetTournaments(env);
+    }
+
+    if (path === '/api/admin/media') {
+      if (method === 'GET') return handleGetMedia(env);
+      if (method === 'POST') return handleAdminCreateMedia(request, env);
+      return json({ error: 'Method not allowed.' }, 405);
+    }
+
+    const adminMediaDeleteMatch = path.match(/^\/api\/admin\/media\/(\d+)$/);
+    if (adminMediaDeleteMatch) {
+      const id = Number(adminMediaDeleteMatch[1]);
+      if (method !== 'DELETE') return json({ error: 'Method not allowed.' }, 405);
+      return handleAdminDeleteMedia(env, id);
+    }
+
+    const adminLiveLinkMatch = path.match(/^\/api\/admin\/tournaments\/([^/]+)\/live-link$/);
+    if (adminLiveLinkMatch) {
+      const slug = adminLiveLinkMatch[1];
+      if (!SLUG_REGEX.test(slug)) return json({ error: 'Invalid tournament slug.' }, 400);
+      if (method !== 'PATCH') return json({ error: 'Method not allowed.' }, 405);
+      return handleAdminUpdateLiveLink(request, env, slug);
+    }
 
     const adminRegsMatch = path.match(/^\/api\/admin\/tournaments\/([^/]+)\/registrations$/);
     if (adminRegsMatch) {

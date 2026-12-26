@@ -1262,3 +1262,446 @@
   color: #4ade80;
   border: 1px solid rgba(74, 222, 128, 0.42);
 }
+
+
+/* ===== Admin Navigation & Multi-Tournament / Live Link / Media Styles ===== */
+.kdy-admin-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.kdy-admin-nav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 1.35rem;
+  padding: 0.45rem;
+  background: rgba(10, 11, 17, 0.88);
+  border: 1px solid rgba(212, 175, 55, 0.25);
+  border-radius: 10px;
+}
+
+.kdy-admin-nav-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  padding: 0.78rem 1rem;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--slate);
+  font-family: "Chakra Petch", Arial, sans-serif;
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.kdy-admin-nav-btn:hover {
+  color: var(--frost);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.kdy-admin-nav-btn.is-active {
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.22), rgba(200, 16, 46, 0.14));
+  border-color: rgba(212, 175, 55, 0.65);
+  color: var(--gold-hi);
+  box-shadow: 0 0 18px rgba(212, 175, 55, 0.16);
+}
+
+.kdy-admin-nav-count {
+  font-size: 0.72rem;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--slate);
+}
+
+.kdy-admin-nav-btn.is-active .kdy-admin-nav-count {
+  background: rgba(212, 175, 55, 0.24);
+  color: var(--gold-hi);
+}
+
+.kdy-admin-nav-count.is-live {
+  background: rgba(230, 30, 58, 0.22);
+  color: #fca5a5;
+  border: 1px solid rgba(230, 30, 58, 0.45);
+}
+
+@media (max-width: 640px) {
+  .kdy-admin-nav {
+    grid-template-columns: 1fr;
+  }
+}
+
+.kdy-admin-tgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 1rem;
+}
+
+.kdy-admin-tcard {
+  background: rgba(9, 10, 15, 0.88);
+  border: 1px solid rgba(212, 175, 55, 0.22);
+  border-radius: 10px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.kdy-admin-tcard:hover {
+  border-color: rgba(212, 175, 55, 0.55);
+  transform: translateY(-2px);
+}
+
+.kdy-admin-tcard-head {
+  display: flex;
+  gap: 0.85rem;
+  align-items: flex-start;
+}
+
+.kdy-admin-tcard-poster {
+  width: 64px;
+  height: 80px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #060609;
+}
+
+.kdy-admin-tcard-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.kdy-admin-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .kdy-admin-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.kdy-admin-live-list,
+.kdy-admin-media-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.kdy-admin-live-item,
+.kdy-admin-media-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+  padding: 0.85rem;
+  border-radius: 8px;
+  background: rgba(8, 9, 14, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.kdy-admin-media-thumb {
+  width: 92px;
+  height: 62px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #050508;
+  border: 1px solid rgba(212, 175, 55, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  color: var(--gold-core);
+  font-family: "Chakra Petch", Arial, sans-serif;
+}
+
+.kdy-admin-media-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ===== Live Badges & Pulse ===== */
+@keyframes kdy-live-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.25);
+  }
+}
+
+.kdy-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.22rem 0.6rem;
+  border-radius: 999px;
+  font-family: "Chakra Petch", Arial, sans-serif;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: rgba(200, 16, 46, 0.92);
+  color: #ffffff;
+  border: 1px solid rgba(255, 130, 148, 0.65);
+  box-shadow: 0 0 14px rgba(230, 30, 58, 0.45);
+}
+
+.kdy-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffffff;
+  display: inline-block;
+  animation: kdy-live-pulse 1.3s ease-in-out infinite;
+}
+
+.kdy-tcard-live-overlay {
+  position: absolute;
+  top: 0.65rem;
+  left: 0.65rem;
+  z-index: 2;
+}
+
+.kdy-tcard.is-live {
+  border-color: rgba(230, 30, 58, 0.55);
+  box-shadow: 0 0 24px rgba(200, 16, 46, 0.16);
+}
+
+.kdy-tcard-watch-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.22rem 0.6rem;
+  border-radius: 6px;
+  background: rgba(200, 16, 46, 0.22);
+  border: 1px solid rgba(230, 30, 58, 0.6);
+  color: #fecdd3;
+  font-family: "Chakra Petch", Arial, sans-serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  transition: background 0.18s ease, transform 0.18s ease;
+}
+
+.kdy-tcard-watch-live:hover {
+  background: rgba(200, 16, 46, 0.42);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.kdy-modal-live-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.35rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgba(200, 16, 46, 0.2), rgba(14, 16, 24, 0.9));
+  border: 1px solid rgba(230, 30, 58, 0.5);
+}
+
+/* ===== Public Live & Media Section ===== */
+.kdy-live-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 1.25rem;
+  margin-bottom: 2rem;
+}
+
+.kdy-live-card {
+  display: flex;
+  flex-direction: column;
+  background: rgba(14, 16, 24, 0.86);
+  border: 1px solid rgba(230, 30, 58, 0.45);
+  border-radius: 10px;
+  overflow: hidden;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+.kdy-live-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--crimson-hi);
+  box-shadow: 0 14px 34px rgba(200, 16, 46, 0.25);
+}
+
+.kdy-live-card-thumb {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #060609;
+  overflow: hidden;
+}
+
+.kdy-live-card-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.kdy-live-card-badge {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 2;
+}
+
+.kdy-live-play-icon {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(10, 11, 17, 0.78);
+  border: 2px solid rgba(212, 175, 55, 0.85);
+  color: var(--gold-hi);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  padding-left: 3px;
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.kdy-live-card:hover .kdy-live-play-icon,
+.kdy-media-card:hover .kdy-live-play-icon {
+  transform: scale(1.08);
+  background: rgba(200, 16, 46, 0.88);
+  border-color: #ffffff;
+  color: #ffffff;
+}
+
+.kdy-live-card-body {
+  padding: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  flex: 1;
+}
+
+.kdy-live-card-meta {
+  font-size: 0.78rem;
+  color: var(--gold-core);
+  font-family: "Chakra Petch", Arial, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.kdy-live-card-title {
+  font-family: "Chakra Petch", Arial, sans-serif;
+  font-size: 1.2rem;
+  color: var(--frost);
+}
+
+.kdy-live-card-sub {
+  color: var(--slate);
+  font-size: 0.88rem;
+  margin-bottom: 0.5rem;
+}
+
+.kdy-media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: 1.15rem;
+}
+
+.kdy-media-card {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  background: rgba(14, 16, 24, 0.84);
+  border: 1px solid rgba(212, 175, 55, 0.22);
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.kdy-media-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(212, 175, 55, 0.6);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+}
+
+.kdy-media-thumb {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #060609;
+  overflow: hidden;
+}
+
+.kdy-media-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.kdy-media-type-badge {
+  position: absolute;
+  top: 0.65rem;
+  right: 0.65rem;
+  z-index: 2;
+}
+
+.kdy-media-body {
+  padding: 0.95rem 1rem 1.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  flex: 1;
+}
+
+.kdy-media-tname {
+  font-size: 0.74rem;
+  color: var(--gold-core);
+  font-family: "Chakra Petch", Arial, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.kdy-media-title {
+  font-family: "Chakra Petch", Arial, sans-serif;
+  font-size: 1.02rem;
+  color: var(--frost);
+  line-height: 1.3;
+}
+
+.kdy-media-desc {
+  color: var(--slate);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.kdy-media-link-hint {
+  margin-top: auto;
+  padding-top: 0.45rem;
+  font-size: 0.8rem;
+  color: var(--gold-hi);
+  font-family: "Chakra Petch", Arial, sans-serif;
+  font-weight: 700;
+}

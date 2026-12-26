@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchTournaments } from './lib/tournamentsApi'
+import { fetchMedia, fetchTournaments } from './lib/tournamentsApi'
 import TournamentCard from './components/tournaments/TournamentCard'
 import TournamentDetailsModal from './components/tournaments/TournamentDetailsModal'
 import RegistrationFormModal from './components/tournaments/RegistrationFormModal'
 import RegisteredTeamsModal from './components/tournaments/RegisteredTeamsModal'
+import MediaSection from './components/media/MediaSection'
 import AdminPanel from './components/admin/AdminPanel'
 
 // ===== EDIT YOUR CONTENT HERE =====
@@ -29,6 +30,7 @@ function Header() {
         <button className="menu" aria-label="Open menu" onClick={() => setOpen(!open)}>☰</button>
         <nav className={open ? 'open' : ''}>
           <a href="#tournaments" onClick={close}>Tournaments</a>
+          <a href="#media" onClick={close}>Media</a>
           <a href="#contact" className="cta" onClick={close}>Contact us</a>
         </nav>
       </div>
@@ -207,7 +209,9 @@ export default function App() {
     window.location.pathname.replace(/\/+$/, '') === '/admin'
 
   const [tournaments, setTournaments] = useState([])
+  const [mediaItems, setMediaItems] = useState([])
   const [loading, setLoading] = useState(true)
+  const [mediaLoading, setMediaLoading] = useState(true)
   const [error, setError] = useState('')
   const controllerRef = useRef(null)
 
@@ -251,6 +255,19 @@ export default function App() {
         setLoading(false)
       })
 
+    fetchMedia({ signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setMediaItems(data?.media || [])
+          setMediaLoading(false)
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setMediaLoading(false)
+        }
+      })
+
     return () => controller.abort()
   }, [isAdminRoute])
 
@@ -284,6 +301,11 @@ export default function App() {
           error={error}
           onRetry={loadTournaments}
           onSlotsSync={handleSlotsSync}
+        />
+        <MediaSection
+          tournaments={tournaments}
+          mediaItems={mediaItems}
+          loading={mediaLoading}
         />
         <Contact />
         <footer>

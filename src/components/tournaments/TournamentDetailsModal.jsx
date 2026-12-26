@@ -145,7 +145,31 @@ export default function TournamentDetailsModal({
               </div>
               <div className="kdy-detail-item" style={{ gridColumn: '1 / -1' }}>
                 <span className="kdy-detail-label">Live Stream</span>
-                <span className="kdy-detail-value">{tournament.stream_label}</span>
+                {tournament.live_url ? (
+                  <div className="kdy-modal-live-banner">
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.2rem' }}>
+                        <span className="kdy-live-pill">
+                          <span className="kdy-live-dot" aria-hidden="true" />
+                          LIVE NOW
+                        </span>
+                        <strong style={{ color: '#f4f5f7', fontSize: '0.92rem' }}>
+                          {tournament.stream_label || 'Tournament Live Stream'}
+                        </strong>
+                      </div>
+                    </div>
+                    <a
+                      href={tournament.live_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="kdy-btn-crimson kdy-btn-sm"
+                    >
+                      Watch Live ↗
+                    </a>
+                  </div>
+                ) : (
+                  <span className="kdy-detail-value">{tournament.stream_label}</span>
+                )}
               </div>
             </div>
 
@@ -176,6 +200,16 @@ export default function TournamentDetailsModal({
         </div>
 
         <div className="kdy-modal-sticky-bar">
+          {tournament.live_url && (
+            <a
+              href={tournament.live_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="kdy-btn-crimson"
+            >
+              Watch Live ↗
+            </a>
+          )}
           <button
             type="button"
             className="kdy-btn-gold"

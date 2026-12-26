@@ -47,6 +47,7 @@ export default function TournamentCard({ tournament, loading, error, onRetry, on
   }
 
   const posterUrl = getTournamentPoster(tournament);
+  const hasLiveUrl = Boolean(tournament.live_url);
 
   let ctaText = 'View Details & Register →';
   if (isClosed) {
@@ -58,10 +59,17 @@ export default function TournamentCard({ tournament, loading, error, onRetry, on
   }
 
   return (
-    <button
-      type="button"
-      className={`kdy-tcard kdy-hud-corners ${isFull || isClosed ? 'is-full' : ''}`}
+    <div
+      role="button"
+      tabIndex={0}
+      className={`kdy-tcard kdy-hud-corners ${isFull || isClosed ? 'is-full' : ''} ${hasLiveUrl ? 'is-live' : ''}`}
       onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
     >
       <div className="kdy-tcard-poster-wrap">
         <PosterImage
@@ -69,6 +77,12 @@ export default function TournamentCard({ tournament, loading, error, onRetry, on
           alt={`${tournament.name} poster`}
           className="kdy-tcard-poster"
         />
+        {hasLiveUrl && (
+          <span className="kdy-live-pill kdy-tcard-live-overlay">
+            <span className="kdy-live-dot" aria-hidden="true" />
+            LIVE NOW
+          </span>
+        )}
         <span className={`kdy-pill ${statusClass} kdy-tcard-status-overlay`}>
           {!isClosed && !isFull && <span className="kdy-pill-dot" aria-hidden="true" />}
           {statusLabel}
@@ -103,8 +117,21 @@ export default function TournamentCard({ tournament, loading, error, onRetry, on
 
       <div className="kdy-tcard-footer">
         <span>Prize: {tournament.prize_pool_label}</span>
-        <span>{ctaText}</span>
+        {hasLiveUrl ? (
+          <a
+            href={tournament.live_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="kdy-tcard-watch-live"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="kdy-live-dot" aria-hidden="true" />
+            Watch Live ↗
+          </a>
+        ) : (
+          <span>{ctaText}</span>
+        )}
       </div>
-    </button>
+    </div>
   );
 }
