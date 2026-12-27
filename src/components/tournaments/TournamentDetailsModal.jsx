@@ -7,6 +7,7 @@ export default function TournamentDetailsModal({
   onClose,
   onRegisterClick,
   onViewTeamsClick,
+  onViewResultsClick,
 }) {
   const mouseDownTargetRef = useRef(null);
   useEffect(() => {
@@ -34,6 +35,7 @@ export default function TournamentDetailsModal({
   const pendingCount = Number(tournament.pending_count ?? 0);
   const waitlistCount = Number(tournament.waitlist_count ?? 0);
   const isFull = Boolean(tournament.is_full);
+  const isCompleted = tournament.status === 'completed';
   const isClosed = tournament.status !== 'open';
   const waitlistOpen = Boolean(tournament.waitlist_open);
   const percent = maxTeams > 0 ? Math.min(100, Math.round((registeredCount / maxTeams) * 100)) : 0;
@@ -178,6 +180,26 @@ export default function TournamentDetailsModal({
               <p>{tournament.rules_summary}</p>
             </div>
 
+            {isCompleted && (tournament.winner_name || tournament.runner_up_name) && (
+              <div className="kdy-rules-box" style={{ borderColor: 'rgba(212, 175, 55, 0.45)' }}>
+                <strong>Tournament Results</strong>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', marginTop: '0.35rem', fontSize: '0.92rem' }}>
+                  {tournament.winner_name && (
+                    <div>
+                      🏆 <span style={{ color: '#a1a1aa' }}>Champions:</span>{' '}
+                      <strong style={{ color: '#f3d97d' }}>{tournament.winner_name}</strong>
+                    </div>
+                  )}
+                  {tournament.runner_up_name && (
+                    <div>
+                      🥈 <span style={{ color: '#a1a1aa' }}>Runners-Up:</span>{' '}
+                      <strong style={{ color: '#e4e4e7' }}>{tournament.runner_up_name}</strong>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="kdy-progress-wrap">
               <div className="kdy-progress-header">
                 <span>Registration Capacity</span>
@@ -210,21 +232,42 @@ export default function TournamentDetailsModal({
               Watch Live ↗
             </a>
           )}
-          <button
-            type="button"
-            className="kdy-btn-gold"
-            disabled={registerDisabled}
-            onClick={onRegisterClick}
-          >
-            {registerLabel}
-          </button>
-          <button
-            type="button"
-            className="kdy-btn-outline"
-            onClick={onViewTeamsClick}
-          >
-            View Registered Teams ({registeredCount}/{maxTeams})
-          </button>
+          {isCompleted ? (
+            <>
+              <button
+                type="button"
+                className="kdy-btn-gold"
+                onClick={onViewResultsClick}
+              >
+                🏆 View Results
+              </button>
+              <button
+                type="button"
+                className="kdy-btn-outline"
+                onClick={onViewTeamsClick}
+              >
+                View Teams ({registeredCount}/{maxTeams})
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="kdy-btn-gold"
+                disabled={registerDisabled}
+                onClick={onRegisterClick}
+              >
+                {registerLabel}
+              </button>
+              <button
+                type="button"
+                className="kdy-btn-outline"
+                onClick={onViewTeamsClick}
+              >
+                View Registered Teams ({registeredCount}/{maxTeams})
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

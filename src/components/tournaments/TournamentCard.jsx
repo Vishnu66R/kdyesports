@@ -1,7 +1,15 @@
 import { getTournamentPoster } from '../../lib/tournamentsApi';
 import PosterImage from './PosterImage';
 
-export default function TournamentCard({ tournament, loading, error, onRetry, onOpen }) {
+export default function TournamentCard({
+  tournament,
+  loading,
+  error,
+  onRetry,
+  onOpen,
+  onViewTeams,
+  onViewResults,
+}) {
   if (loading) {
     return (
       <div className="kdy-tcard kdy-tcard-skeleton" aria-busy="true">
@@ -29,6 +37,7 @@ export default function TournamentCard({ tournament, loading, error, onRetry, on
   const maxTeams = Number(tournament.max_teams ?? 0);
   const registeredCount = Number(tournament.registered_count ?? 0);
   const isFull = Boolean(tournament.is_full);
+  const isCompleted = tournament.status === 'completed';
   const isClosed = tournament.status !== 'open';
   const waitlistOpen = Boolean(tournament.waitlist_open);
   const percent = maxTeams > 0 ? Math.min(100, Math.round((registeredCount / maxTeams) * 100)) : 0;
@@ -115,21 +124,65 @@ export default function TournamentCard({ tournament, loading, error, onRetry, on
         </div>
       </div>
 
+      {isCompleted && (tournament.winner_name || tournament.runner_up_name) && (
+        <div className="kdy-tcard-winners">
+          {tournament.winner_name && (
+            <div className="kdy-tcard-winner-row">
+              <span>🏆 Winner:</span>
+              <strong>{tournament.winner_name}</strong>
+            </div>
+          )}
+          {tournament.runner_up_name && (
+            <div className="kdy-tcard-winner-row">
+              <span>🥈 Runner-Up:</span>
+              <strong>{tournament.runner_up_name}</strong>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="kdy-tcard-footer">
-        <span>Prize: {tournament.prize_pool_label}</span>
-        {hasLiveUrl ? (
-          <a
-            href={tournament.live_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="kdy-tcard-watch-live"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <span className="kdy-live-dot" aria-hidden="true" />
-            Watch Live ↗
-          </a>
+        {isCompleted ? (
+          <div className="kdy-tcard-completed-actions">
+            <button
+              type="button"
+              className="kdy-btn-outline kdy-btn-sm"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onViewTeams) onViewTeams();
+              }}
+            >
+              View Teams
+            </button>
+            <button
+              type="button"
+              className="kdy-btn-gold kdy-btn-sm"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onViewResults) onViewResults();
+              }}
+            >
+              View Results
+            </button>
+          </div>
         ) : (
-          <span>{ctaText}</span>
+          <>
+            <span>Prize: {tournament.prize_pool_label}</span>
+            {hasLiveUrl ? (
+              <a
+                href={tournament.live_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="kdy-tcard-watch-live"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <span className="kdy-live-dot" aria-hidden="true" />
+                Watch Live ↗
+              </a>
+            ) : (
+              <span>{ctaText}</span>
+            )}
+          </>
         )}
       </div>
     </div>

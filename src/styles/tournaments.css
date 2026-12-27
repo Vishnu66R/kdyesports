@@ -1705,3 +1705,182 @@
   font-family: "Chakra Petch", Arial, sans-serif;
   font-weight: 700;
 }
+
+/* Completed Tournament Card & Results Modal */
+.kdy-tcard-winners {
+  margin-top: 0.65rem;
+  padding: 0.6rem 0.75rem;
+  background: rgba(212, 175, 55, 0.08);
+  border: 1px solid rgba(212, 175, 55, 0.25);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.82rem;
+}
+
+.kdy-tcard-winner-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--slate);
+}
+
+.kdy-tcard-winner-row strong {
+  color: var(--frost);
+}
+
+.kdy-tcard-completed-actions {
+  display: flex;
+  gap: 0.6rem;
+  width: 100%;
+}
+
+.kdy-tcard-completed-actions > button {
+  flex: 1;
+}
+
+.kdy-results-podium {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.9rem;
+  margin-bottom: 1.25rem;
+}
+
+.kdy-podium-card {
+  padding: 1rem 1.15rem;
+  border-radius: 10px;
+  background: rgba(12, 14, 22, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.kdy-podium-card.is-winner {
+  border-color: rgba(212, 175, 55, 0.65);
+  background: linear-gradient(145deg, rgba(212, 175, 55, 0.16), rgba(12, 14, 22, 0.9));
+}
+
+.kdy-podium-card.is-runnerup {
+  border-color: rgba(192, 198, 212, 0.45);
+  background: linear-gradient(145deg, rgba(192, 198, 212, 0.1), rgba(12, 14, 22, 0.9));
+}
+
+.kdy-podium-rank {
+  font-family: "Chakra Petch", Arial, sans-serif;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--gold-hi);
+  margin-bottom: 0.35rem;
+}
+
+.kdy-podium-card.is-runnerup .kdy-podium-rank {
+  color: #cbd5e1;
+}
+
+.kdy-podium-name {
+  font-family: "Chakra Petch", Arial, sans-serif;
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--frost);
+}
+
+.kdy-results-gallery-section {
+  margin-top: 0.5rem;
+}
+
+.kdy-results-section-heading {
+  font-family: "Chakra Petch", Arial, sans-serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--gold-hi);
+  margin-bottom: 0.75rem;
+  text-transform: uppercase;
+}
+
+.kdy-results-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.85rem;
+}
+
+.kdy-results-shot-card {
+  background: rgba(10, 11, 17, 0.88);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  border-radius: 10px;
+  overflow: hidden;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: var(--frost);
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.kdy-results-shot-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(243, 217, 125, 0.7);
+}
+
+.kdy-results-shot-img-wrap {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: var(--obsidian-0);
+  overflow: hidden;
+}
+
+.kdy-results-shot-img-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.kdy-results-shot-caption {
+  padding: 0.55rem 0.7rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #e4e4e7;
+}
+
+.kdy-lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(0, 0, 0, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.kdy-lightbox-content {
+  position: relative;
+  max-width: 92vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.kdy-lightbox-close {
+  position: absolute;
+  top: -0.75rem;
+  right: -0.75rem;
+  background: rgba(10, 11, 17, 0.95);
+  border: 1px solid rgba(212, 175, 55, 0.5);
+}
+
+.kdy-lightbox-img {
+  max-width: 90vw;
+  max-height: 82vh;
+  border-radius: 10px;
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  object-fit: contain;
+}
+
+.kdy-lightbox-caption {
+  color: var(--frost);
+  font-size: 0.92rem;
+  font-weight: 600;
+}

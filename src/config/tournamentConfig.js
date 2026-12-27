@@ -11,3 +11,45 @@ export const PAYMENT_CONFIG = {
 export const POSTER_ASPECT_CLASS = 'aspect-[1122/1402]';
 export const POSTER_WIDTH = 1122;
 export const POSTER_HEIGHT = 1402;
+
+const WINTERCLASH_POSTERS = [
+  {
+    id: 'poster-champions',
+    title: 'Champions Poster',
+    image_url: '/winterclash/champions-poster.jpeg',
+    is_poster: true,
+  },
+  {
+    id: 'poster-runnerup',
+    title: 'Runner-Up Poster',
+    image_url: '/winterclash/runnerup-poster.jpeg',
+    is_poster: true,
+  },
+  {
+    id: 'poster-brackets',
+    title: 'Brackets',
+    image_url: '/winterclash/brackets.jpeg',
+    is_poster: true,
+  },
+  {
+    id: 'poster-slot-list',
+    title: 'Slot List',
+    image_url: '/winterclash/slot-list.jpeg',
+    is_poster: true,
+  },
+];
+
+export const TOURNAMENT_RESULT_POSTERS = {
+  'bgmi-winter-clash-2026': WINTERCLASH_POSTERS,
+};
+
+export function getTournamentResultPosters(slug) {
+  if (!slug) return [];
+  if (TOURNAMENT_RESULT_POSTERS[slug]) {
+    return TOURNAMENT_RESULT_POSTERS[slug];
+  }
+  if (slug.includes('winter-clash') || slug.includes('winterclash')) {
+    return WINTERCLASH_POSTERS;
+  }
+  return [];
+}

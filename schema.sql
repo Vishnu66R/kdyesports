@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS tournaments (
   checkin_label TEXT NOT NULL DEFAULT 'Check-in: 10:45 AM IST',
   stream_label TEXT NOT NULL DEFAULT 'Live Stream from Semi-Finals',
   live_url TEXT NOT NULL DEFAULT '',
+  winner_name TEXT NOT NULL DEFAULT '',
+  runner_up_name TEXT NOT NULL DEFAULT '',
   rules_summary TEXT NOT NULL,
   waitlist_enabled INTEGER NOT NULL DEFAULT 1 CHECK (waitlist_enabled IN (0, 1)),
   max_waitlist INTEGER NOT NULL DEFAULT 12 CHECK (max_waitlist >= 0),
@@ -79,6 +81,16 @@ CREATE TABLE IF NOT EXISTS media_items (
   description TEXT NOT NULL DEFAULT '',
   is_featured INTEGER NOT NULL DEFAULT 0 CHECK (is_featured IN (0, 1)),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS tournament_screenshots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tournament_slug TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  image_url TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (tournament_slug) REFERENCES tournaments(slug) ON DELETE CASCADE
 );
 
 -- Seed BGMI Winter Clash 2026

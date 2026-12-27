@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { PAYMENT_CONFIG } from '../../config/tournamentConfig';
+import { getTournamentResultPosters, PAYMENT_CONFIG } from '../../config/tournamentConfig';
+import { compressScreenshot } from '../../lib/compressScreenshot';
 import {
+  adminAddTournamentScreenshot,
+  adminDeleteTournamentScreenshot,
   adminFetchMedia,
   adminFetchProof,
   adminFetchRegistrations,
@@ -76,6 +79,8 @@ function buildSettingsForm(t) {
     checkin_label: t?.checkin_label || '',
     stream_label: t?.stream_label || '',
     live_url: t?.live_url || '',
+    winner_name: t?.winner_name || '',
+    runner_up_name: t?.runner_up_name || '',
     rules_summary: t?.rules_summary || '',
   };
 }
@@ -93,6 +98,10 @@ export default function AdminPanel() {
 
   const [tournament, setTournament] = useState(null);
   const [registrations, setRegistrations] = useState([]);
+  const [screenshots, setScreenshots] = useState([]);
+  const [screenshotTitle, setScreenshotTitle] = useState('');
+  const [uploadingScreenshot, setUploadingScreenshot] = useState(false);
+  const [deletingScreenshotId, setDeletingScreenshotId] = useState(null);
   const [loadingData, setLoadingData] = useState(false);
   const [loadingTournamentDetail, setLoadingTournamentDetail] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -149,6 +158,7 @@ export default function AdminPanel() {
         const data = await adminFetchRegistrations(slug, secretToUse);
         setTournament(data.tournament);
         setRegistrations(data.registrations || []);
+        setScreenshots(data.screenshots || []);
         setSettingsForm(buildSettingsForm(data.tournament));
         setTournaments((prev) =>
           prev.map((item) => (item.slug === data.tournament.slug ? data.tournament : item))
@@ -238,6 +248,8 @@ export default function AdminPanel() {
           checkin_label: settingsForm.checkin_label,
           stream_label: settingsForm.stream_label,
           live_url: settingsForm.live_url,
+          winner_name: settingsForm.winner_name,
+          runner_up_name: settingsForm.runner_up_name,
           rules_summary: settingsForm.rules_summary,
         },
         adminSecret
@@ -252,6 +264,49 @@ export default function AdminPanel() {
       setActionError(err?.message || 'Failed to save tournament settings.');
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleScreenshotUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !selectedSlug) return;
+    setUploadingScreenshot(true);
+    setActionError('');
+    setActionSuccess('');
+    try {
+      const compressed = await compressScreenshot(file);
+      const title = screenshotTitle.trim() || file.name.replace(/\.[^.]+$/, '');
+      const res = await adminAddTournamentScreenshot(
+        selectedSlug,
+        { title, image_url: compressed.dataUrl },
+        adminSecret
+      );
+      if (res?.screenshot) {
+        setScreenshots((prev) => [...prev, res.screenshot]);
+      }
+      setScreenshotTitle('');
+      setActionSuccess('Screenshot uploaded successfully.');
+    } catch (err) {
+      setActionError(err?.message || 'Failed to upload screenshot.');
+    } finally {
+      setUploadingScreenshot(false);
+    }
+  };
+
+  const handleDeleteScreenshot = async (id) => {
+    if (!selectedSlug) return;
+    setDeletingScreenshotId(id);
+    setActionError('');
+    setActionSuccess('');
+    try {
+      await adminDeleteTournamentScreenshot(selectedSlug, id, adminSecret);
+      setScreenshots((prev) => prev.filter((item) => item.id !== id));
+      setActionSuccess('Screenshot deleted.');
+    } catch (err) {
+      setActionError(err?.message || 'Failed to delete screenshot.');
+    } finally {
+      setDeletingScreenshotId(null);
     }
   };
 
@@ -885,6 +940,264 @@ export default function AdminPanel() {
                   </button>
                 </div>
               </form>
+
+              {/* Completed Tournament Results: Winners, Runners-Up & Screenshots */}
+              <div
+                className="kdy-admin-card"
+                style={
+                  settingsForm.status === 'completed'
+                    ? { borderColor: 'rgba(212, 175, 55, 0.55)' }
+                    : undefined
+                }
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '0.75rem',
+                    marginBottom: '0.85rem',
+                  }}
+                >
+                  <div>
+                    <div className="kdy-form-section-title" style={{ marginBottom: '0.2rem' }}>
+                      Completed Tournament Results & Screenshots
+                    </div>
+                    <p style={{ color: '#a1a1aa', fontSize: '0.85rem' }}>
+                      {settingsForm.status === 'completed'
+                        ? 'Add the official Winners, Runners-Up, and match screenshots shown in "View Results" on the main website.'
+                        : 'Set tournament status to "completed" above to publish these results on the main website.'}
+                    </p>
+                  </div>
+                  <span
+                    className={`kdy-pill ${
+                      settingsForm.status === 'completed' ? 'kdy-pill-gold' : 'kdy-pill-slate'
+                    }`}
+                  >
+                    {settingsForm.status === 'completed' ? 'PUBLISHED' : 'DRAFT'}
+                  </span>
+                </div>
+
+                <form onSubmit={handleSaveSettings}>
+                  <div
+                    className="kdy-field-grid"
+                    style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}
+                  >
+                    <div className="kdy-field">
+                      <label htmlFor="set_winner_name">🏆 Winner / Champions Name</label>
+                      <input
+                        id="set_winner_name"
+                        type="text"
+                        placeholder="e.g. Team Alpha"
+                        value={settingsForm.winner_name}
+                        onChange={(e) =>
+                          setSettingsForm((p) => ({ ...p, winner_name: e.target.value }))
+                        }
+                      />
+                    </div>
+
+                    <div className="kdy-field">
+                      <label htmlFor="set_runner_up_name">🥈 Runner-Up Name</label>
+                      <input
+                        id="set_runner_up_name"
+                        type="text"
+                        placeholder="e.g. Team Bravo"
+                        value={settingsForm.runner_up_name}
+                        onChange={(e) =>
+                          setSettingsForm((p) => ({ ...p, runner_up_name: e.target.value }))
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ marginTop: '0.85rem', display: 'flex', justifyContent: 'flex-end' }}>
+                    <button type="submit" className="kdy-btn-gold kdy-btn-sm" disabled={savingSettings}>
+                      {savingSettings ? 'Saving...' : 'Save Winners & Runners-Up'}
+                    </button>
+                  </div>
+                </form>
+
+                <hr
+                  style={{
+                    border: 'none',
+                    borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+                    margin: '1.1rem 0',
+                  }}
+                />
+
+                <div>
+                  <div
+                    style={{
+                      fontSize: '0.9rem',
+                      fontWeight: 600,
+                      color: '#f4f5f7',
+                      marginBottom: '0.6rem',
+                    }}
+                  >
+                    Match & Result Screenshots
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: '0.75rem',
+                      flexWrap: 'wrap',
+                      alignItems: 'flex-end',
+                      marginBottom: '1rem',
+                    }}
+                  >
+                    <div className="kdy-field" style={{ flex: '1 1 200px', marginBottom: 0 }}>
+                      <label htmlFor="screenshot_title">Screenshot Title (Optional)</label>
+                      <input
+                        id="screenshot_title"
+                        type="text"
+                        placeholder="e.g. Finals Scoreboard"
+                        value={screenshotTitle}
+                        onChange={(e) => setScreenshotTitle(e.target.value)}
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="screenshot_upload"
+                        className="kdy-btn-outline kdy-btn-sm"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          cursor: uploadingScreenshot ? 'wait' : 'pointer',
+                        }}
+                      >
+                        {uploadingScreenshot ? 'Uploading...' : '+ Upload Screenshot'}
+                      </label>
+                      <input
+                        id="screenshot_upload"
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={handleScreenshotUpload}
+                        disabled={uploadingScreenshot}
+                        style={{ display: 'none' }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Auto-loaded posters from public/winterclash/ */}
+                  {getTournamentResultPosters(selectedSlug).length > 0 && (
+                    <div style={{ marginBottom: '1rem' }}>
+                      <div style={{ fontSize: '0.8rem', color: '#d4af37', marginBottom: '0.5rem' }}>
+                        Folder Posters (auto-loaded from public/winterclash/)
+                      </div>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
+                          gap: '0.75rem',
+                        }}
+                      >
+                        {getTournamentResultPosters(selectedSlug).map((poster) => (
+                          <div
+                            key={poster.id}
+                            style={{
+                              background: 'rgba(10, 11, 17, 0.85)',
+                              border: '1px solid rgba(212, 175, 55, 0.28)',
+                              borderRadius: '8px',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            <img
+                              src={poster.image_url}
+                              alt={poster.title}
+                              style={{
+                                width: '100%',
+                                height: '110px',
+                                objectFit: 'cover',
+                                display: 'block',
+                              }}
+                              onError={(e) => {
+                                e.currentTarget.parentElement.style.display = 'none';
+                              }}
+                            />
+                            <div style={{ padding: '0.45rem 0.55rem', fontSize: '0.78rem', color: '#e4e4e7' }}>
+                              {poster.title}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Admin-uploaded screenshots */}
+                  {screenshots.length === 0 ? (
+                    <div style={{ color: '#a1a1aa', fontSize: '0.84rem' }}>
+                      No custom screenshots uploaded yet.
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))',
+                        gap: '0.75rem',
+                      }}
+                    >
+                      {screenshots.map((shot) => (
+                        <div
+                          key={shot.id}
+                          style={{
+                            background: 'rgba(10, 11, 17, 0.85)',
+                            border: '1px solid rgba(255, 255, 255, 0.12)',
+                            borderRadius: '8px',
+                            overflow: 'hidden',
+                            display: 'flex',
+                            flexDirection: 'column',
+                          }}
+                        >
+                          <img
+                            src={shot.image_url}
+                            alt={shot.title || 'Tournament screenshot'}
+                            style={{
+                              width: '100%',
+                              height: '120px',
+                              objectFit: 'cover',
+                              display: 'block',
+                            }}
+                          />
+                          <div
+                            style={{
+                              padding: '0.5rem 0.6rem',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: '0.4rem',
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontSize: '0.78rem',
+                                color: '#f4f5f7',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                              title={shot.title}
+                            >
+                              {shot.title || 'Screenshot'}
+                            </span>
+                            <button
+                              type="button"
+                              className="kdy-btn-crimson kdy-btn-sm"
+                              style={{ padding: '0.2rem 0.5rem', fontSize: '0.72rem' }}
+                              disabled={deletingScreenshotId === shot.id}
+                              onClick={() => handleDeleteScreenshot(shot.id)}
+                            >
+                              {deletingScreenshotId === shot.id ? '...' : 'Delete'}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
 
               {/* Registrations List */}
               <div className="kdy-admin-card">

@@ -4,6 +4,7 @@ import TournamentCard from './components/tournaments/TournamentCard'
 import TournamentDetailsModal from './components/tournaments/TournamentDetailsModal'
 import RegistrationFormModal from './components/tournaments/RegistrationFormModal'
 import RegisteredTeamsModal from './components/tournaments/RegisteredTeamsModal'
+import TournamentResultsModal from './components/tournaments/TournamentResultsModal'
 import MediaSection from './components/media/MediaSection'
 import AdminPanel from './components/admin/AdminPanel'
 
@@ -144,6 +145,14 @@ function Tournaments({
                 setSelectedSlug(item.slug)
                 setActiveModal('details')
               }}
+              onViewTeams={() => {
+                setSelectedSlug(item.slug)
+                setActiveModal('teams')
+              }}
+              onViewResults={() => {
+                setSelectedSlug(item.slug)
+                setActiveModal('results')
+              }}
             />
           ))}
         </div>
@@ -155,6 +164,7 @@ function Tournaments({
           onClose={() => setActiveModal(null)}
           onRegisterClick={() => setActiveModal('register')}
           onViewTeamsClick={() => setActiveModal('teams')}
+          onViewResultsClick={() => setActiveModal('results')}
         />
       )}
 
@@ -173,6 +183,14 @@ function Tournaments({
           tournamentName={selectedTournament.name}
           onClose={() => setActiveModal(null)}
           onSlotsSync={(counts) => onSlotsSync(selectedTournament.slug, counts)}
+        />
+      )}
+
+      {activeModal === 'results' && selectedTournament && (
+        <TournamentResultsModal
+          tournament={selectedTournament}
+          onClose={() => setActiveModal(null)}
+          onViewTeamsClick={() => setActiveModal('teams')}
         />
       )}
     </section>

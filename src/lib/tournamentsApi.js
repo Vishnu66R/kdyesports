@@ -63,6 +63,18 @@ export async function fetchTournamentTeams(slug, { signal } = {}) {
   return parseJsonResponse(response);
 }
 
+export async function fetchTournamentResults(slug, { signal } = {}) {
+  const response = await fetch(
+    `/api/tournaments/${encodeURIComponent(slug)}/results`,
+    {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal,
+    }
+  );
+  return parseJsonResponse(response);
+}
+
 export async function registerTeam(slug, payload) {
   const response = await fetch(
     `/api/tournaments/${encodeURIComponent(slug)}/register`,
@@ -246,6 +258,36 @@ export async function adminUpdateTournamentSettings(slug, payload, adminSecret) 
         Authorization: `Bearer ${adminSecret}`,
       },
       body: JSON.stringify(payload),
+    }
+  );
+  return parseJsonResponse(response);
+}
+
+export async function adminAddTournamentScreenshot(slug, payload, adminSecret) {
+  const response = await fetch(
+    `/api/admin/tournaments/${encodeURIComponent(slug)}/screenshots`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${adminSecret}`,
+      },
+      body: JSON.stringify(payload),
+    }
+  );
+  return parseJsonResponse(response);
+}
+
+export async function adminDeleteTournamentScreenshot(slug, id, adminSecret) {
+  const response = await fetch(
+    `/api/admin/tournaments/${encodeURIComponent(slug)}/screenshots/${id}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${adminSecret}`,
+      },
     }
   );
   return parseJsonResponse(response);
